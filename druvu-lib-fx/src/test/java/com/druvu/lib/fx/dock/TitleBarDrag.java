@@ -1,6 +1,7 @@
 package com.druvu.lib.fx.dock;
 
 import com.druvu.lib.fx.FxTestToolkit;
+import java.util.List;
 import javafx.event.EventType;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
@@ -96,6 +97,20 @@ final class TitleBarDrag {
     }
 
     private void fire(EventType<MouseEvent> type, Point2D screen) throws InterruptedException {
-        FxTestToolkit.runOnFx(() -> bar.handle(mouse(type, screen)));
+        FxTestToolkit.runOnFx(() -> {
+            bar.handle(mouse(type, screen));
+            layOutEveryWindow();
+        });
+    }
+
+    /**
+     * What happens between two moves of a real mouse. Without it, a slow machine still has the panels at their old
+     * places.
+     */
+    private static void layOutEveryWindow() {
+        for (Window window : List.copyOf(Window.getWindows())) {
+            window.getScene().getRoot().applyCss();
+            window.getScene().getRoot().layout();
+        }
     }
 }
