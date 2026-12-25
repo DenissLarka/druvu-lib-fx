@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.druvu.lib.fx.updater.fixtures.Assets;
 import com.druvu.lib.fx.updater.fixtures.TinyHttpServer;
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.testng.annotations.AfterClass;
@@ -62,6 +64,49 @@ public class DownloaderTest {
                 .hasMessageContaining("HTTP 404");
     }
 
+    /**
+     * Java 26 counts a request's timeout to the end of the body: a slow line then lost every download at two minutes.
+     */
+    @Test
+    public void aDownloadMayTakeLongerThanTheWaitForTheAnswer() throws IOException {
+        server.servingSlowly("/Slow.msix", PACKAGE, Duration.ofMillis(900));
+        Asset asset = new Asset(
+                "Slow.msix",
+                served("/Slow.msix"),
+                -1,
+                Assets.sha256(Files.write(folder.resolve("expected-slow"), PACKAGE)));
+
+        Path download = new Downloader(folder, Duration.ofMillis(300)).fetch(asset, progress -> {});
+
+        assertThat(download).hasBinaryContent(PACKAGE);
+    }
+
+    @Test
+    public void aServerThatNeverAnswersEndsTheDownload() throws IOException {
+        try (ServerSocket silent = new ServerSocket(0)) {
+            Asset asset = new Asset(
+                    "Silent.msix",
+                    URI.create("http://localhost:" + silent.getLocalPort() + "/Silent.msix"),
+                    -1,
+                    "0".repeat(64));
+
+            assertThatThrownBy(() -> new Downloader(folder, Duration.ofMillis(300)).fetch(asset, progress -> {}))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("timed out");
+        }
+    }
+
+    /** The folder is shared: another druvu app that starts now cleans up there too. */
+    @Test
+    public void aDownloadStillRunningSurvivesTheStartOfAnotherApp() throws IOException {
+        Path source = Assets.aPackage(folder, "Running.AppImage", "from a file");
+
+        Path download = new Downloader(folder)
+                .fetch(Assets.anAssetOf(source), progress -> new Downloader(folder).deleteOldDownloads());
+
+        assertThat(download).hasSameBinaryContentAs(source);
+    }
+
     @Test
     public void copiesAFileUrlAndChecksIt() throws IOException {
         Path source = Assets.aPackage(folder, "Example.AppImage", "from a file");
@@ -83,8 +128,8 @@ public class DownloaderTest {
 
     @Test
     public void deletesOnlyItsOwnOldDownloads() throws IOException {
-        Path own = Files.writeString(folder.resolve(Downloader.FILE_PREFIX + "Old.dmg"), "old");
-        Path foreign = Files.writeString(folder.resolve("notes.txt"), "mine");
+        Path own = Assets.old(Files.writeString(folder.resolve(Downloader.FILE_PREFIX + "Old.dmg"), "old"));
+        Path foreign = Assets.old(Files.writeString(folder.resolve("notes.txt"), "mine"));
 
         new Downloader(folder).deleteOldDownloads();
 

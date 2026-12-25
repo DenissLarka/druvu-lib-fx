@@ -57,7 +57,8 @@ public final class Updater {
 
     /**
      * The automatic check at application start. Honours {@link UpdateSettings#checksAtStart()} and a skipped version;
-     * stays quiet unless a newer release is there to offer. Always deletes the downloads of earlier runs first.
+     * stays quiet unless a newer release is there to offer. Always deletes the downloads of earlier runs first, those
+     * older than an hour.
      *
      * @return how it ended
      */

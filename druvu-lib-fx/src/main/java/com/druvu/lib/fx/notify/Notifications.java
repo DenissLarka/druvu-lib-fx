@@ -8,6 +8,8 @@ import java.util.Objects;
 import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
 import javafx.beans.InvalidationListener;
+import javafx.beans.property.ReadOnlyDoubleProperty;
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
@@ -58,6 +60,19 @@ public final class Notifications {
     private final Popup popup = new Popup();
     private final List<Waiting> waiting = new ArrayList<>();
 
+    private final InvalidationListener reposition = observable -> position();
+    /**
+     * The size and place listeners do not fire when a window shows with the geometry it was given before (a restored
+     * one), so the waiting toasts are brought up from here.
+     */
+    private final ChangeListener<Boolean> showing = (observable, wasShowing, isShowing) -> {
+        if (isShowing) {
+            presentWaiting();
+        }
+    };
+
+    private boolean following;
+
     /** A toast raised before the owner window showed, with the lifetime it gets once it appears. */
     private record Waiting(Node toast, Duration duration) {}
 
@@ -73,19 +88,19 @@ public final class Notifications {
         // The anchor is the content's bottom-right corner, so the stack grows up-left from a fixed
         // bottom-right point and stays pinned there as toasts are added and removed.
         popup.setAnchorLocation(PopupWindow.AnchorLocation.CONTENT_BOTTOM_RIGHT);
+    }
 
-        final InvalidationListener reposition = o -> position();
-        owner.xProperty().addListener(reposition);
-        owner.yProperty().addListener(reposition);
-        owner.widthProperty().addListener(reposition);
-        owner.heightProperty().addListener(reposition);
-        // The size and place listeners above do not fire when a window shows with the geometry it was given before
-        // (a restored one), so the waiting toasts are brought up from here.
-        owner.showingProperty().addListener((observable, wasShowing, isShowing) -> {
-            if (isShowing) {
-                presentWaiting();
-            }
-        });
+    private void followOwner() {
+        if (following) {
+            return;
+        }
+        following = true;
+        placeOf(owner).forEach(place -> place.addListener(reposition));
+        owner.showingProperty().addListener(showing);
+    }
+
+    private static List<ReadOnlyDoubleProperty> placeOf(Window window) {
+        return List.of(window.xProperty(), window.yProperty(), window.widthProperty(), window.heightProperty());
     }
 
     public void info(String message) {
@@ -117,6 +132,7 @@ public final class Notifications {
         Objects.requireNonNull(level, "level");
         Objects.requireNonNull(duration, "duration");
 
+        followOwner();
         final Node toast = buildToast(message, level);
         toast.setOpacity(0);
         stack.getChildren().add(toast);
@@ -127,8 +143,11 @@ public final class Notifications {
         }
     }
 
-    /** Hides any visible toasts and detaches the popup. */
+    /** Hides any visible toasts and detaches the popup; the window keeps nothing of this object. */
     public void close() {
+        placeOf(owner).forEach(place -> place.removeListener(reposition));
+        owner.showingProperty().removeListener(showing);
+        following = false;
         waiting.clear();
         stack.getChildren().clear();
         popup.hide();

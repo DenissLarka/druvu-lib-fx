@@ -84,7 +84,7 @@ public final class FxBus {
             }
             try {
                 handler.accept(event);
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | Error ex) {
                 LOG.log(
                         System.Logger.Level.ERROR,
                         "Subscriber for " + type.getName() + " failed on event " + event,

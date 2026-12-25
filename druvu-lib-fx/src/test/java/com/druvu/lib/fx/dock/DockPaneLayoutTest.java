@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.within;
 import com.druvu.lib.fx.FxTestToolkit;
 import com.druvu.lib.fx.dock.DockLayout.Leaf;
 import com.druvu.lib.fx.dock.DockLayout.Placement;
+import java.util.List;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.SplitPane;
@@ -96,6 +97,37 @@ public class DockPaneLayoutTest {
         });
     }
 
+    /** The split shared a hidden panel's room out its own way, so the panel came back with other sizes around it. */
+    @Test
+    public void redockPutsAPanelBackIntoARowOfThree() throws InterruptedException {
+        for (String hidden : List.of("connections", "positions", "orders")) {
+            FxTestToolkit.runOnFx(() -> {
+                final DockWorkspace w = new DockWorkspace();
+                try {
+                    final String row = "H{0.300 connections,0.200 positions,0.500 orders}";
+                    w.pane.apply(DockLayout.parse(row), w.all());
+                    w.show();
+                    final DockNode panel = w.all().stream()
+                            .filter(each -> each.getId().equals(hidden))
+                            .findFirst()
+                            .orElseThrow();
+
+                    panel.close();
+                    w.layoutPass();
+                    final DockLayout without =
+                            DockLayout.parse(row).remove(hidden).orElseThrow();
+                    assertSameShape(w.pane.dockLayout().orElseThrow(), without.format());
+
+                    w.pane.redock(panel, DockPos.LEFT);
+                    w.layoutPass();
+                    assertSameShape(w.pane.dockLayout().orElseThrow(), row);
+                } finally {
+                    w.dispose();
+                }
+            });
+        }
+    }
+
     @Test
     public void redockFallsBackToTheSideWhenNothingItKnewIsLeft() throws InterruptedException {
         FxTestToolkit.runOnFx(() -> {
@@ -156,6 +188,49 @@ public class DockPaneLayoutTest {
                         .as("refused before any state changed")
                         .isFalse();
                 assertThat(w.pane.dockLayout().orElseThrow().ids()).containsExactly("connections");
+            } finally {
+                w.dispose();
+            }
+        });
+    }
+
+    /** Upstream threw halfway, or took the first place it could: the panel then said docked while it was nowhere. */
+    @Test
+    public void dockingBesideAPanelThatIsNotInThePaneIsRefused() throws InterruptedException {
+        FxTestToolkit.runOnFx(() -> {
+            final DockWorkspace w = new DockWorkspace();
+            try {
+                w.connections.dock(w.pane, DockPos.CENTER);
+                w.positions.dock(w.pane, DockPos.RIGHT);
+                final DockLayout before = w.pane.dockLayout().orElseThrow();
+                final DockNode stranger = new DockNode(new Label("stranger"), "Stranger");
+                for (DockPos side : new DockPos[] {DockPos.LEFT, DockPos.RIGHT, DockPos.TOP, DockPos.BOTTOM}) {
+                    assertThatThrownBy(() -> w.orders.dock(w.pane, side, stranger))
+                            .as(side.name())
+                            .isInstanceOf(IllegalArgumentException.class)
+                            .hasMessageContaining("Stranger");
+                    assertThat(w.orders.isDocked())
+                            .as("refused before any state changed")
+                            .isFalse();
+                    assertThat(w.pane.dockLayout()).contains(before);
+                }
+            } finally {
+                w.dispose();
+            }
+        });
+    }
+
+    /** No sibling means the whole workspace, on every side; upstream threw where the split had to turn. */
+    @Test
+    public void dockingBesideNoPanelMeansTheWholeWorkspace() throws InterruptedException {
+        FxTestToolkit.runOnFx(() -> {
+            final DockWorkspace w = new DockWorkspace();
+            try {
+                w.connections.dock(w.pane, DockPos.CENTER);
+                w.positions.dock(w.pane, DockPos.RIGHT);
+                w.orders.dock(w.pane, DockPos.BOTTOM, null);
+                assertThat(w.pane.dockLayout().orElseThrow().format())
+                        .matches("V\\{[0-9.]+ H\\{[0-9.]+ connections,[0-9.]+ positions\\},[0-9.]+ orders\\}");
             } finally {
                 w.dispose();
             }

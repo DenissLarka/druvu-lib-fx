@@ -6,6 +6,7 @@ import com.druvu.lib.fx.util.FxThreads;
 import java.util.Objects;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.geometry.Insets;
@@ -64,8 +65,8 @@ public final class LoginPane<P> extends VBox {
         loginButton.setDefaultButton(true);
         loginButton.setMaxWidth(Double.MAX_VALUE);
         loginButton.setOnAction(_ -> submitFromFields());
-        usernameField.setOnAction(_ -> submitFromFields());
-        passwordField.setOnAction(_ -> submitFromFields());
+        usernameField.setOnAction(_ -> loginButton.fire()); // which does nothing while the button is disabled
+        passwordField.setOnAction(_ -> loginButton.fire());
 
         final VBox form = new VBox(8, new Label("Sign in"), usernameField, passwordField, loginButton, errorLabel);
         form.setPadding(new Insets(24));
@@ -98,17 +99,20 @@ public final class LoginPane<P> extends VBox {
         }
         busy.set(true);
         errorLabel.setText("");
-        exec.supply("login", () -> authenticator.authenticate(username, password))
-                .whenCompleteAsync(
-                        (principal, failure) -> {
-                            busy.set(false);
-                            if (failure == null) {
-                                onSuccess.accept(principal);
-                            } else {
-                                errorLabel.setText(messageOf(failure));
-                            }
-                        },
-                        FxThreads.fxExecutor());
+        final char[] ownCopy = password.clone();
+        // runLater, not whenCompleteAsync: a future would keep what onSuccess throws to itself, and the login screen
+        // would stand there with nothing said. Thrown on the FX thread, it is reported like any other failure there.
+        exec.supply("login", () -> authenticator.authenticate(username, ownCopy))
+                .whenComplete((principal, failure) -> Platform.runLater(() -> finished(principal, failure)));
+    }
+
+    private void finished(P principal, Throwable failure) {
+        busy.set(false);
+        if (failure == null) {
+            onSuccess.accept(principal);
+        } else {
+            errorLabel.setText(messageOf(failure));
+        }
     }
 
     private static String messageOf(Throwable failure) {

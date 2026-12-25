@@ -297,8 +297,8 @@ public class UpdaterTest {
 
     @Test
     public void oldDownloadsAreDeletedAtEveryCheckAndNothingElse() throws IOException {
-        Path old = Files.writeString(downloads.resolve(Downloader.FILE_PREFIX + "Example.msix"), "stale");
-        Path unrelated = Files.writeString(downloads.resolve("keep.txt"), "mine");
+        Path old = Assets.old(Files.writeString(downloads.resolve(Downloader.FILE_PREFIX + "Example.msix"), "stale"));
+        Path unrelated = Assets.old(Files.writeString(downloads.resolve("keep.txt"), "mine"));
         Updater updater = anUpdater(
                 CannedSource.offering(Assets.aRelease("1.1.1", Assets.anAssetOf(newPackage))),
                 MemorySettings.defaults().withChecksAtStart(false),

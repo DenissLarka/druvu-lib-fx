@@ -1,6 +1,6 @@
 package com.druvu.lib.fx.prefs;
 
-import com.druvu.lib.fx.util.Debounce;
+import com.druvu.lib.fx.internal.DelayedSave;
 import java.util.List;
 import java.util.Objects;
 import javafx.beans.InvalidationListener;
@@ -17,7 +17,8 @@ import javafx.util.Duration;
  * <p>The geometry is saved whenever it changes (debounced, so a window drag costs one write, not hundreds) and once
  * more when the stage is hidden. Saving on hide alone is not enough: {@link javafx.application.Platform#exit()} - the
  * usual Quit menu item, and Cmd+Q on macOS - shuts the toolkit down without ever hiding the stage, so an app that quit
- * that way never remembered its window (measured on JavaFX 25; only the window's close button hides).
+ * that way never remembered its window (measured on JavaFX 25; only the window's close button hides). A change made
+ * right before such a quit is saved on the quit.
  *
  * <p>The saved geometry is applied again each time the stage is about to show: a JavaFX
  * {@link javafx.scene.control.Dialog} centres its window before every show ({@code HeavyweightDialog.show} calls
@@ -35,7 +36,7 @@ public final class WindowGeometry {
 
     private static final String DEFAULT_PREFIX = "window";
 
-    /** Long enough to fold a window drag into one write, short enough that a quit right after a move still lands. */
+    /** Long enough to fold a window drag into one write. */
     private static final Duration SAVE_DELAY = Duration.millis(300);
 
     private WindowGeometry() {}
@@ -54,12 +55,12 @@ public final class WindowGeometry {
         // WINDOW_SHOWING fires inside show(), after a dialog's centerOnScreen and before the window appears.
         stage.addEventHandler(WindowEvent.WINDOW_SHOWING, event -> restore(stage, prefs, prefix));
 
-        final Debounce pendingSave = new Debounce(SAVE_DELAY, () -> save(stage, prefs, prefix));
+        final DelayedSave save = new DelayedSave(SAVE_DELAY, () -> save(stage, prefs, prefix));
         final InvalidationListener geometryChanged = observable -> {
             // Only a showing stage has geometry worth keeping; whatever JavaFX does to the
             // properties of a hidden one is not the user's window.
             if (stage.isShowing()) {
-                pendingSave.trigger();
+                save.changed();
             }
         };
         stage.xProperty().addListener(geometryChanged);
@@ -69,8 +70,7 @@ public final class WindowGeometry {
         stage.maximizedProperty().addListener(geometryChanged);
         stage.showingProperty().addListener((observable, wasShowing, showing) -> {
             if (Boolean.FALSE.equals(showing)) {
-                pendingSave.cancel();
-                save(stage, prefs, prefix);
+                save.saveNow();
             }
         });
     }

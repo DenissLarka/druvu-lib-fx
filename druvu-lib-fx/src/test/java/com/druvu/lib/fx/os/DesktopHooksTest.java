@@ -1,10 +1,13 @@
 package com.druvu.lib.fx.os;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.druvu.lib.fx.FxTestToolkit;
+import java.awt.desktop.QuitResponse;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -14,8 +17,8 @@ import org.testng.annotations.Test;
  * unconditionally, and it is also what makes this test class meaningful on the Linux CI runner, where every hook is
  * expected to be unavailable.
  *
- * <p>What cannot be tested here: the FX-thread hop and the quit veto. Both need the OS to deliver a real application
- * event, which no test can fire - they are guarded by review and by the manual macOS smoke instead.
+ * <p>What cannot be tested here: the FX-thread hop and the quit event itself. Both need the OS to deliver a real
+ * application event, which no test can fire - they are guarded by review and by the manual macOS smoke instead.
  */
 public class DesktopHooksTest {
 
@@ -84,5 +87,32 @@ public class DesktopHooksTest {
             assertThat(DesktopHooks.onQuit(() -> true)).as("Quit").isTrue();
             assertThat(DesktopHooks.onOpenFiles(paths -> {})).as("Open files").isTrue();
         });
+    }
+
+    /** The system waits for the answer: without one, Cmd-Q does nothing from then on. */
+    @Test
+    public void aQuitCheckThatFailsStillAnswersTheSystem() {
+        final AtomicReference<String> answer = new AtomicReference<>("none");
+        final QuitResponse response = new QuitResponse() {
+            @Override
+            public void performQuit() {
+                answer.set("quit");
+            }
+
+            @Override
+            public void cancelQuit() {
+                answer.set("cancel");
+            }
+        };
+        assertThatIllegalStateException()
+                .isThrownBy(() -> DesktopHooks.Hooks.answer(
+                        () -> {
+                            throw new IllegalStateException("the check failed");
+                        },
+                        response));
+        assertThat(answer.get()).isEqualTo("cancel");
+
+        DesktopHooks.Hooks.answer(() -> true, response);
+        assertThat(answer.get()).isEqualTo("quit");
     }
 }

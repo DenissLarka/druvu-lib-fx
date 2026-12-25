@@ -16,6 +16,8 @@
 
 package com.druvu.lib.fx.dock;
 
+import java.util.List;
+
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -38,6 +40,7 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 
 /**
  * Base class for a dock node that provides the layout of the content along with a title bar and a
@@ -95,10 +98,24 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
   private BooleanProperty maximizedProperty = new SimpleBooleanProperty(false) {
 
     @Override
+    public void set(boolean maximized) {
+      if (maximized && !isFloating()) {
+        throw new IllegalStateException(
+            "only a floating panel has a window to maximize, and this one does not float: " + getTitle());
+      }
+      super.set(maximized);
+    }
+
+    @Override
     protected void invalidated() {
       DockNode.this.pseudoClassStateChanged(MAXIMIZED_PSEUDO_CLASS, get());
       if (borderPane != null) {
         borderPane.pseudoClassStateChanged(MAXIMIZED_PSEUDO_CLASS, get());
+      }
+
+      if (!isFloating()) {
+        // druvu: the float has ended and its window is closed; JavaFX 27 can crash on resizing it
+        return;
       }
 
       stage.setMaximized(get());
@@ -109,9 +126,10 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
       // Bug report filed:
       // https://bugs.openjdk.java.net/browse/JDK-8133330
       if (this.get()) {
-        Screen screen = Screen
-            .getScreensForRectangle(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight())
-            .get(0);
+        List<Screen> screens = Screen
+            .getScreensForRectangle(stage.getX(), stage.getY(), stage.getWidth(), stage.getHeight());
+        // druvu: a window outside every screen (its monitor unplugged) fills the primary one
+        Screen screen = screens.isEmpty() ? Screen.getPrimary() : screens.get(0);
         Rectangle2D bounds = screen.getVisualBounds();
 
         stage.setX(bounds.getMinX());
@@ -212,9 +230,12 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
   }
 
   /**
-   * Whether the node is currently maximized.
+   * Whether the node is currently maximized. Only a floating node can be: it is its window that
+   * fills the screen.
    * 
    * @param maximized Whether the node is currently maximized.
+   * @throws IllegalStateException when asked to maximize a node that does not float; nothing has
+   *         changed then. The same holds for {@link #maximizedProperty()}
    */
   public final void setMaximized(boolean maximized) {
     maximizedProperty.set(maximized);
@@ -238,8 +259,7 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
       Scene originScene = this.getScene();
 
       // setup window stage
-      dockTitleBar.setVisible(this.isCustomTitleBar());
-      dockTitleBar.setManaged(this.isCustomTitleBar());
+      showTitleBar(this.isCustomTitleBar());
 
       // apply the floating property so we can get its padding size
       // while it is floating to offset it by the drop shadow
@@ -259,18 +279,18 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
       }
 
       stage.initStyle(stageStyle);
+      followWindow(stage);
 
       // offset the new stage to cover exactly the area the dock was local to the scene
       // this is useful for when the user presses the + sign and we have no information
       // on where the mouse was clicked
-      Point2D stagePosition;
-      if (this.isDecorated()) {
-        Window owner = stage.getOwner();
+      // druvu: a node that is hidden has no place on screen either, and its window opens centred
+      Point2D stagePosition = floatScreen;
+      Window owner = stage.getOwner();
+      if (stagePosition != null && this.isDecorated() && owner != null) {
         stagePosition = floatScene.add(new Point2D(owner.getX(), owner.getY()));
-      } else {
-        stagePosition = floatScreen;
       }
-      if (translation != null) {
+      if (stagePosition != null && translation != null) {
         stagePosition = stagePosition.add(translation);
       }
 
@@ -303,13 +323,18 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
       double insetsWidth = insetsDelta.getLeft() + insetsDelta.getRight();
       double insetsHeight = insetsDelta.getTop() + insetsDelta.getBottom();
 
-      stage.setX(stagePosition.getX() - insetsDelta.getLeft());
-      stage.setY(stagePosition.getY() - insetsDelta.getTop());
+      if (stagePosition != null) {
+        stage.setX(stagePosition.getX() - insetsDelta.getLeft());
+        stage.setY(stagePosition.getY() - insetsDelta.getTop());
+      }
 
       stage.setMinWidth(borderPane.minWidth(this.getHeight()) + insetsWidth);
       stage.setMinHeight(borderPane.minHeight(this.getWidth()) + insetsHeight);
 
-      borderPane.setPrefSize(this.getWidth() + insetsWidth, this.getHeight() + insetsHeight);
+      // druvu: a node that never was on screen has no size yet, and takes the one it prefers
+      if (this.getWidth() > 0 && this.getHeight() > 0) {
+        borderPane.setPrefSize(this.getWidth() + insetsWidth, this.getHeight() + insetsHeight);
+      }
 
       stage.setScene(scene);
 
@@ -338,6 +363,18 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
       stage.removeEventFilter(MouseEvent.MOUSE_DRAGGED, this);
 
       stage.close();
+      // druvu: it is the window that was maximized; upstream took that over to the next one
+      maximizedProperty.set(false);
+    }
+  }
+
+  /**
+   * Shows or hides the title bar, if this node has one.
+   */
+  private void showTitleBar(boolean show) {
+    if (dockTitleBar != null) {
+      dockTitleBar.setVisible(show);
+      dockTitleBar.setManaged(show);
     }
   }
 
@@ -350,7 +387,25 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
     setFloating(floating, null);
   }
 
-  private void copyStylesheets(java.util.List<String> stylesheets) {
+  /**
+   * The system can close the floating window without asking the node (Alt+F4, the owner window
+   * closing): the node then stops floating, as with its own close button, and a node without that
+   * button refuses (druvu addition; upstream still said floating, with no window left).
+   */
+  private void followWindow(Stage window) {
+    window.addEventHandler(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
+      if (!isClosable()) {
+        event.consume();
+      }
+    });
+    window.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> {
+      if (window == stage) {
+        setFloating(false);
+      }
+    });
+  }
+
+  private void copyStylesheets(List<String> stylesheets) {
     if (stylesheets == null) {
       return;
     }
@@ -483,8 +538,7 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
 
   public final void setUseCustomTitleBar(boolean useCustomTitleBar) {
     if (this.isFloating()) {
-      dockTitleBar.setVisible(useCustomTitleBar);
-      dockTitleBar.setManaged(useCustomTitleBar);
+      showTitleBar(useCustomTitleBar);
     }
     this.customTitleBarProperty.set(useCustomTitleBar);
   }
@@ -606,10 +660,7 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
     @Override
     protected void invalidated() {
       if (get()) {
-        if (dockTitleBar != null) {
-          dockTitleBar.setVisible(true);
-          dockTitleBar.setManaged(true);
-        }
+        showTitleBar(true);
       }
 
       DockNode.this.pseudoClassStateChanged(DOCKED_PSEUDO_CLASS, get());
@@ -638,37 +689,46 @@ public class DockNode extends VBox implements EventHandler<MouseEvent> {
   }
 
   /**
-   * Dock this node into a dock pane.
+   * Dock this node into a dock pane. A node that is docked already, in this pane or another one,
+   * moves.
    * 
    * @param dockPane The dock pane to dock this node into.
    * @param dockPos The docking position relative to the sibling of the dock pane.
-   * @param sibling The sibling node to dock this node relative to.
+   * @param sibling The sibling node to dock this node relative to; null for the whole layout.
+   * @throws IllegalArgumentException when the sibling is not in the pane, or is this node; nothing
+   *         has changed then
    */
   public void dock(DockPane dockPane, DockPos dockPos, Node sibling) {
-    dockPane.requireDockable(dockPos);
+    dockPane.requireDockable(this, dockPos, sibling);
+    // before the node leaves its old place: that can fold the root split away
+    final boolean wholeLayout = dockPane.isWholeLayout(sibling);
+    if (isDocked() && this.dockPane == dockPane) {
+      dockPane.undock(this);
+    }
     attach(dockPane);
-    dockPane.dock(this, dockPos, sibling);
+    dockPane.dock(this, dockPos, wholeLayout ? null : sibling);
   }
 
   /**
-   * Dock this node into a dock pane.
+   * Dock this node into a dock pane, on a side of the whole layout.
    * 
    * @param dockPane The dock pane to dock this node into.
    * @param dockPos The docking position relative to the sibling of the dock pane.
    */
   public void dock(DockPane dockPane, DockPos dockPos) {
-    dockPane.requireDockable(dockPos);
-    attach(dockPane);
-    dockPane.dock(this, dockPos);
+    dock(dockPane, dockPos, null);
   }
 
   /**
-   * Becomes a docked member of the pane (leaving any floating stage first) without touching the
-   * pane's tree; the pane's dock() and apply() place the node afterwards (druvu: was dockImpl).
+   * Becomes a docked member of the pane (leaving any floating stage or other pane first) without
+   * touching the pane's tree; the pane's dock() and apply() place the node afterwards (druvu: was
+   * dockImpl).
    */
   final void attach(DockPane dockPane) {
     if (isFloating()) {
       setFloating(false);
+    } else if (isDocked() && this.dockPane != dockPane) {
+      this.dockPane.undock(this);
     }
     this.dockPane = dockPane;
     this.dockedProperty.set(true);

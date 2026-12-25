@@ -13,7 +13,12 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
@@ -29,13 +34,25 @@ final class Downloader {
     private static final String FILE_SCHEME = "file";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration RESPONSE_TIMEOUT = Duration.ofMinutes(2);
+    /** For the whole download: 150 MB on a slow line, yet a line that went dead ends it one day. */
+    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofHours(1);
+    /** A download younger than this may belong to another druvu app that is running: they share the folder. */
+    private static final Duration MAY_BE_IN_USE = Duration.ofHours(1);
+
     private static final int BUFFER_BYTES = 64 * 1024;
     private static final long REPORT_EVERY_BYTES = 1024 * 1024;
 
     private final Path directory;
+    private final Duration responseTimeout;
 
     Downloader(Path directory) {
+        this(directory, RESPONSE_TIMEOUT);
+    }
+
+    /** With another wait for the server's answer; a test. */
+    Downloader(Path directory, Duration responseTimeout) {
         this.directory = directory;
+        this.responseTimeout = responseTimeout;
     }
 
     /**
@@ -61,7 +78,10 @@ final class Downloader {
         return target;
     }
 
-    /** Deletes the downloads of earlier runs: a deferred registration or an opened disk image may have held them. */
+    /**
+     * Deletes the downloads of earlier runs: a deferred registration or an opened disk image may have held them. Those
+     * of the last hour stay for a later start.
+     */
     void deleteOldDownloads() {
         try (DirectoryStream<Path> downloads = Files.newDirectoryStream(directory, FILE_PREFIX + "*")) {
             for (Path download : downloads) {
@@ -74,6 +94,11 @@ final class Downloader {
 
     private static void deleteOldDownload(Path download) {
         try {
+            if (Files.getLastModifiedTime(download)
+                    .toInstant()
+                    .isAfter(Instant.now().minus(MAY_BE_IN_USE))) {
+                return;
+            }
             Files.deleteIfExists(download);
             LOG.log(System.Logger.Level.INFO, "Deleted an old download: {0}", download);
         } catch (IOException e) {
@@ -89,16 +114,16 @@ final class Downloader {
         }
     }
 
-    private static String copyHttp(Asset asset, Path target, Consumer<Progress> progress) throws IOException {
+    private String copyHttp(Asset asset, Path target, Consumer<Progress> progress) throws IOException {
         HttpRequest request = HttpRequest.newBuilder(asset.url())
-                .timeout(RESPONSE_TIMEOUT)
+                .timeout(DOWNLOAD_TIMEOUT)
                 .GET()
                 .build();
         try (HttpClient client = SystemTrust.apply(HttpClient.newBuilder()
                         .followRedirects(HttpClient.Redirect.NORMAL)
                         .connectTimeout(CONNECT_TIMEOUT))
                 .build()) {
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = answer(client, request);
             if (response.statusCode() != 200) {
                 throw new IOException("Download of " + asset.name() + " failed: HTTP " + response.statusCode());
             }
@@ -109,6 +134,24 @@ final class Downloader {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Download of " + asset.name() + " interrupted", e);
+        }
+    }
+
+    /**
+     * Waits for the server's answer, not for the bytes after it. The request's own timeout cannot say that: since Java
+     * 26 it runs to the end of the body, and two minutes for the answer became two minutes for the download.
+     */
+    private HttpResponse<InputStream> answer(HttpClient client, HttpRequest request)
+            throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<InputStream>> answer =
+                client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+        try {
+            return answer.get(responseTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            answer.cancel(true);
+            throw new IOException("timed out, no answer from " + request.uri().getHost(), e);
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause().getMessage(), e.getCause());
         }
     }
 

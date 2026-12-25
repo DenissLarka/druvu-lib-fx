@@ -115,7 +115,8 @@ public final class Prefs {
 
     private void save() {
         try {
-            final Path target = file.toAbsolutePath();
+            // A linked file is saved where it really is; moving over the link would cut it.
+            final Path target = Files.exists(file) ? file.toRealPath() : file.toAbsolutePath();
             final Path folder = Objects.requireNonNull(target.getParent(), () -> "No folder for preferences: " + file);
             final Path name =
                     Objects.requireNonNull(target.getFileName(), () -> "No file name for preferences: " + file);
@@ -126,7 +127,7 @@ public final class Prefs {
                 try (var writer = Files.newBufferedWriter(next)) {
                     properties.store(writer, "druvu-lib-fx preferences");
                 }
-                moveOver(next, file);
+                moveOver(next, target);
             } finally {
                 Files.deleteIfExists(next); // left only when the write or the move failed
             }

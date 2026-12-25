@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.druvu.lib.fx.FxTestToolkit;
 import com.druvu.lib.fx.theme.FxTheme;
 import com.druvu.lib.fx.theme.ThemeManager;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -185,5 +186,23 @@ public class NotificationsTest {
         if (failure.get() != null) {
             throw new AssertionError("notifications smoke failed", failure.get());
         }
+    }
+
+    /** The window outlives its screens: what a signed-out screen has closed must not stay with it. */
+    @Test
+    public void aClosedOneIsLetGoByItsWindow() throws InterruptedException {
+        final Stage stage = FxTestToolkit.call(Stage::new);
+        final WeakReference<Notifications> closed = FxTestToolkit.call(() -> {
+            final Notifications notifications = new Notifications(stage);
+            notifications.info("signed in");
+            notifications.close();
+            return new WeakReference<>(notifications);
+        });
+        for (int i = 0; i < 50 && closed.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        assertThat(closed.get()).isNull();
+        assertThat(FxTestToolkit.call(stage::isShowing)).isFalse();
     }
 }

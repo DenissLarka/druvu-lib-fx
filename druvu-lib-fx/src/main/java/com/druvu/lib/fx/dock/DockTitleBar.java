@@ -17,7 +17,6 @@ package com.druvu.lib.fx.dock;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Stack;
 
 import javafx.event.ActionEvent;
 import javafx.event.Event;
@@ -34,7 +33,6 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.stage.Stage;
-import javafx.stage.Window;
 
 /**
  * Base class for a dock node title bar that provides the mouse dragging functionality, captioning,
@@ -75,11 +73,13 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
       public void handle(ActionEvent event) {
         if (dockNode.isFloating()) {
           dockNode.setMaximized(!dockNode.isMaximized());
-        } else {
+        } else if (dockNode.isFloatable()) {
           dockNode.setFloating(true);
         }
       }
     });
+    // druvu: a pinned node has nothing to press here; a floating one still maximizes with it.
+    stateButton.visibleProperty().bind(dockNode.floatableProperty().or(dockNode.floatingProperty()));
 
     closeButton = new Button();
     closeButton.setOnAction(new EventHandler<ActionEvent>() {
@@ -165,9 +165,13 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
    */
   private boolean dragging = false;
   /**
-   * The current node being dragged over for each window so we can keep track of enter/exit events.
+   * The current node being dragged over for each pane so we can keep track of enter/exit events.
    */
-  private HashMap<Window, Node> dragNodes = new HashMap<Window, Node>();
+  private HashMap<DockPane, Node> dragNodes = new HashMap<DockPane, Node>();
+  /**
+   * The pane this node was dragged out of, which passes the mouse on until the button is released.
+   */
+  private DockPane leftPane;
 
   /**
    * The task that is to be executed when the dock event target is picked. This provides context for
@@ -175,108 +179,53 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
    * 
    * @since DockFX 0.1
    */
-  private abstract class EventTask {
+  private interface EventTask {
     /**
-     * The number of times this task has been executed.
-     */
-    protected int executions = 0;
-
-    /**
-     * Creates a default DockTitleBar with captions and dragging behavior.
+     * Fires the task's events.
      * 
+     * @param dockPane The pane the node is in.
      * @param node The node that was chosen as the event target.
      * @param dragNode The node that was last event target.
      */
-    public abstract void run(Node node, Node dragNode);
-
-    /**
-     * The number of times this task has been executed.
-     *
-     * @return The number of times this task has been executed.
-     */
-    public int getExecutions() {
-      return executions;
-    }
-
-    /**
-     * Reset the execution count to zero.
-     */
-    public void reset() {
-      executions = 0;
-    }
+    void run(DockPane dockPane, Node node, Node dragNode);
   }
 
   /**
-   * Traverse the scene graph for all open stages and pick an event target for a dock event based on
-   * the location. Once the event target is chosen run the event task with the target and the
-   * previous target of the last dock event if one is cached. If an event target is not found fire
-   * the explicit dock event on the stage root if one is provided.
+   * Pick an event target for a dock event based on the location: the deepest node at that point in
+   * the dock pane in front there, if there is one. Run the event task with the target and the
+   * previous target of the last dock event if one is cached. Every other pane the drag was over is
+   * told that it left (druvu: upstream searched every window from its root, so two windows on top
+   * of each other both took the panel, and a background or a hidden page under the pane took the
+   * events in its place).
    * 
    * @param location The location of the dock event in screen coordinates.
    * @param eventTask The event task to be run when the event target is found.
-   * @param explicit The explicit event to be fired on the stage root when no event target is found.
+   * @param explicit The event to be fired on the previous target of a pane the drag has left.
    */
   private void pickEventTarget(Point2D location, EventTask eventTask, Event explicit) {
-    // RFE for public scene graph traversal API filed but closed:
-    // https://bugs.openjdk.java.net/browse/JDK-8133331
+    DockPane front = DockPane.frontPaneAt(location, this.dockNode.getStage());
 
-    List<DockPane> dockPanes = DockPane.dockPanes;
-
-    // fire the dock over event for the active stages
-    for (DockPane dockPane : dockPanes) {
-      Window window = dockPane.getScene().getWindow();
-      if (!(window instanceof Stage)) continue;
-      Stage targetStage = (Stage) window;
-
-      // obviously this title bar does not need to receive its own events
-      // though users of this library may want to know when their
-      // dock node is being dragged by subclassing it or attaching
-      // an event listener in which case a new event can be defined or
-      // this continue behavior can be removed
-      if (targetStage == this.dockNode.getStage())
-        continue;
-
-      eventTask.reset();
-
-      Node dragNode = dragNodes.get(targetStage);
-
-      Parent root = targetStage.getScene().getRoot();
-      Stack<Parent> stack = new Stack<Parent>();
-      if (root.contains(root.screenToLocal(location.getX(), location.getY()))
-          && !root.isMouseTransparent()) {
-        stack.push(root);
-      }
-      // depth first traversal to find the deepest node or parent with no children
-      // that intersects the point of interest
-      while (!stack.isEmpty()) {
-        Parent parent = stack.pop();
-        // if this parent contains the mouse click in screen coordinates in its local bounds
-        // then traverse its children
-        boolean notFired = true;
-        for (Node node : parent.getChildrenUnmodifiable()) {
-          if (node.contains(node.screenToLocal(location.getX(), location.getY()))
-              && !node.isMouseTransparent()) {
-            if (node instanceof Parent) {
-              stack.push((Parent) node);
-            } else {
-              eventTask.run(node, dragNode);
-            }
-            notFired = false;
-            break;
-          }
-        }
-        // if none of the children fired the event or there were no children
-        // fire it with the parent as the target to receive the event
-        if (notFired) {
-          eventTask.run(parent, dragNode);
-        }
-      }
-
-      if (explicit != null && dragNode != null && eventTask.getExecutions() < 1) {
+    // a copy: a drop closes the floating stage, and a pane inside that one leaves the list
+    for (DockPane dockPane : List.copyOf(DockPane.dockPanes)) {
+      Node dragNode = dragNodes.get(dockPane);
+      if (dockPane != front && dragNode != null) {
         Event.fireEvent(dragNode, explicit.copyFor(this, dragNode));
-        dragNodes.put(targetStage, null);
+        dragNodes.remove(dockPane);
       }
     }
+    if (front != null) {
+      eventTask.run(front, deepestNodeAt(front, location), dragNodes.get(front));
+    }
+  }
+
+  private static Node deepestNodeAt(Parent parent, Point2D location) {
+    for (Node node : parent.getChildrenUnmodifiable()) {
+      if (node.isVisible() && !node.isMouseTransparent()
+          && node.contains(node.screenToLocal(location))) {
+        return node instanceof Parent child ? deepestNodeAt(child, location) : node;
+      }
+    }
+    return parent;
   }
 
   @Override
@@ -317,10 +266,10 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
         // However since flickering when popping out was already eliminated that would
         // be overkill and is not a suitable solution for native decorations.
         // Bug report open: https://bugs.openjdk.java.net/browse/JDK-8133335
-        DockPane dockPane = this.getDockNode().getDockPane();
-        if (dockPane != null) {
-          dockPane.addEventFilter(MouseEvent.MOUSE_DRAGGED, this);
-          dockPane.addEventFilter(MouseEvent.MOUSE_RELEASED, this);
+        leftPane = this.getDockNode().getDockPane();
+        if (leftPane != null) {
+          leftPane.addEventFilter(MouseEvent.MOUSE_DRAGGED, this);
+          leftPane.addEventFilter(MouseEvent.MOUSE_RELEASED, this);
         }
       } else if (dockNode.isMaximized()) {
         double ratioX = event.getX() / this.getDockNode().getWidth();
@@ -375,9 +324,7 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
 
       EventTask eventTask = new EventTask() {
         @Override
-        public void run(Node node, Node dragNode) {
-          executions++;
-
+        public void run(DockPane dockPane, Node node, Node dragNode) {
           if (dragNode != node) {
             Event.fireEvent(node, dockEnterEvent.copyFor(DockTitleBar.this, node));
 
@@ -390,7 +337,7 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
               Event.fireEvent(dragNode, dockExitEvent.copyFor(DockTitleBar.this, dragNode));
             }
 
-            dragNodes.put(node.getScene().getWindow(), node);
+            dragNodes.put(dockPane, node);
           }
           Event.fireEvent(node, dockOverEvent.copyFor(DockTitleBar.this, node));
         }
@@ -399,6 +346,10 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
       this.pickEventTarget(new Point2D(event.getScreenX(), event.getScreenY()), eventTask,
           dockExitEvent);
     } else if (event.getEventType() == MouseEvent.MOUSE_RELEASED) {
+      if (!dragging) {
+        // druvu: a click on the title bar is no drop
+        return;
+      }
       dragging = false;
 
       DockEvent dockReleasedEvent =
@@ -407,24 +358,26 @@ public class DockTitleBar extends HBox implements EventHandler<MouseEvent> {
 
       EventTask eventTask = new EventTask() {
         @Override
-        public void run(Node node, Node dragNode) {
-          executions++;
-          if (dragNode != node) {
-            Event.fireEvent(node, dockReleasedEvent.copyFor(DockTitleBar.this, node));
-          }
+        public void run(DockPane dockPane, Node node, Node dragNode) {
           Event.fireEvent(node, dockReleasedEvent.copyFor(DockTitleBar.this, node));
         }
       };
 
-      this.pickEventTarget(new Point2D(event.getScreenX(), event.getScreenY()), eventTask, null);
+      DockEvent dockExitEvent =
+          new DockEvent(this, DockEvent.NULL_SOURCE_TARGET, DockEvent.DOCK_EXIT, event.getX(),
+              event.getY(), event.getScreenX(), event.getScreenY(), null);
+
+      this.pickEventTarget(new Point2D(event.getScreenX(), event.getScreenY()), eventTask,
+          dockExitEvent);
 
       dragNodes.clear();
 
-      // Remove temporary event handler for bug mentioned above.
-      DockPane dockPane = this.getDockNode().getDockPane();
-      if (dockPane != null) {
-        dockPane.removeEventFilter(MouseEvent.MOUSE_DRAGGED, this);
-        dockPane.removeEventFilter(MouseEvent.MOUSE_RELEASED, this);
+      // Remove temporary event handler for bug mentioned above. (druvu: from the pane that got it;
+      // the node is in the pane it was dropped on by now, and upstream took it off that one.)
+      if (leftPane != null) {
+        leftPane.removeEventFilter(MouseEvent.MOUSE_DRAGGED, this);
+        leftPane.removeEventFilter(MouseEvent.MOUSE_RELEASED, this);
+        leftPane = null;
       }
     }
   }

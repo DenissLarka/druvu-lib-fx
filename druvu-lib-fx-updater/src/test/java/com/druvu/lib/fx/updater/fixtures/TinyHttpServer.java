@@ -8,6 +8,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,6 +20,7 @@ public final class TinyHttpServer implements AutoCloseable {
 
     private final ServerSocket socket;
     private final Map<String, byte[]> files = new ConcurrentHashMap<>();
+    private final Map<String, Duration> pauses = new ConcurrentHashMap<>();
     private final Thread thread;
 
     public TinyHttpServer() {
@@ -33,6 +35,12 @@ public final class TinyHttpServer implements AutoCloseable {
     public TinyHttpServer serving(String path, byte[] body) {
         files.put(path, body);
         return this;
+    }
+
+    /** As above, with a pause in the middle of the bytes: a slow line. */
+    public TinyHttpServer servingSlowly(String path, byte[] body, Duration pause) {
+        pauses.put(path, pause);
+        return serving(path, body);
     }
 
     public URI url(String path) {
@@ -67,9 +75,21 @@ public final class TinyHttpServer implements AutoCloseable {
         } else {
             out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
-            out.write(body);
+            int half = body.length / 2;
+            out.write(body, 0, half);
+            out.flush();
+            pause(pauses.getOrDefault(path, Duration.ZERO));
+            out.write(body, half, body.length - half);
         }
         out.flush();
+    }
+
+    private static void pause(Duration pause) throws IOException {
+        try {
+            Thread.sleep(pause);
+        } catch (InterruptedException e) {
+            throw new IOException("closed in a pause", e);
+        }
     }
 
     private static String readLine(InputStream in) throws IOException {

@@ -120,4 +120,21 @@ public class FxBusTest {
         }
         assertThat(healthy.get()).isEqualTo(1);
     }
+
+    /** An Error is a throw like any other: a missing class in one subscriber must not silence the rest. */
+    @Test
+    public void testAnErrorInASubscriberDoesNotBreakOthersOrPublisher() {
+        final FxBus bus = new FxBus();
+        final AtomicInteger healthy = new AtomicInteger();
+
+        try (Subscription bad = bus.subscribe(Tick.class, Delivery.CALLER, tick -> {
+                    throw new NoClassDefFoundError("boom");
+                });
+                Subscription good = bus.subscribe(Tick.class, Delivery.CALLER, tick -> healthy.incrementAndGet())) {
+            assertThat(bad).isNotNull();
+            assertThat(good).isNotNull();
+            bus.publish(new Tick("EURUSD", 1.08));
+        }
+        assertThat(healthy.get()).isEqualTo(1);
+    }
 }

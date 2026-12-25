@@ -7,8 +7,6 @@ import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
-import javafx.stage.PopupWindow;
-import javafx.stage.Window;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -42,7 +40,7 @@ public class EmptyDockPaneTest {
             assertThat(FxTestToolkit.call(() -> workspace.positions.isDocked())).isTrue();
             assertThat(FxTestToolkit.call(() -> workspace.pane.dockLayout().map(DockLayout::format)))
                     .contains("positions");
-            assertThat(FxTestToolkit.call(EmptyDockPaneTest::popupsShowing))
+            assertThat(FxTestToolkit.call(TitleBarDrag::popupsShowing))
                     .as("the indicator overlay is gone after the drop")
                     .isZero();
         } finally {
@@ -67,7 +65,7 @@ public class EmptyDockPaneTest {
             assertThat(FxTestToolkit.call(() -> workspace.orders.isDocked())).isTrue();
             assertThat(FxTestToolkit.call(() -> workspace.pane.dockLayout().map(DockLayout::format)))
                     .contains("orders");
-            assertThat(FxTestToolkit.call(EmptyDockPaneTest::popupsShowing))
+            assertThat(FxTestToolkit.call(TitleBarDrag::popupsShowing))
                     .as("the indicator overlay is gone after the drop")
                     .isZero();
         } finally {
@@ -88,24 +86,17 @@ public class EmptyDockPaneTest {
                     () -> workspace.pane.localToScreen(workspace.pane.getWidth() / 2, workspace.pane.getHeight() / 2));
             fire(workspace.pane, DockEvent.DOCK_ENTER, at, null);
             fire(workspace.pane, DockEvent.DOCK_OVER, at, null);
-            assertThat(FxTestToolkit.call(EmptyDockPaneTest::popupsShowing))
+            assertThat(FxTestToolkit.call(TitleBarDrag::popupsShowing))
                     .as("the overlay shows while the drag is over the pane")
                     .isPositive();
 
             fire(workspace.pane, DockEvent.DOCK_EXIT, at, null);
 
-            assertThat(FxTestToolkit.call(EmptyDockPaneTest::popupsShowing)).isZero();
+            assertThat(FxTestToolkit.call(TitleBarDrag::popupsShowing)).isZero();
             assertThat(FxTestToolkit.call(() -> workspace.pane.dockLayout())).isEmpty();
         } finally {
             FxTestToolkit.runOnFx(workspace::dispose);
         }
-    }
-
-    /** @return how many popup windows are showing - the dock's two indicator popups are the only ones in these tests */
-    private static int popupsShowing() {
-        return (int) Window.getWindows().stream()
-                .filter(window -> window instanceof PopupWindow)
-                .count();
     }
 
     private static DockWorkspace workspace() throws InterruptedException {

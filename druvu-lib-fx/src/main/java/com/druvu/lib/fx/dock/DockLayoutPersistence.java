@@ -1,8 +1,8 @@
 package com.druvu.lib.fx.dock;
 
 import com.druvu.lib.fx.dock.DockLayout.Placement;
+import com.druvu.lib.fx.internal.DelayedSave;
 import com.druvu.lib.fx.prefs.Prefs;
-import com.druvu.lib.fx.util.Debounce;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -17,7 +17,8 @@ import javafx.util.Duration;
  * Keeps a {@link DockPane}'s workspace across runs in a {@link Prefs} store, the way
  * {@link com.druvu.lib.fx.prefs.WindowGeometry} keeps a window. Call {@link #install} once, right after the app has
  * docked its default layout: a saved layout takes over, and from then on every change - a panel hidden, shown or
- * dragged elsewhere, a divider moved - is saved, debounced so a drag costs one write.
+ * dragged elsewhere, a divider moved - is saved, debounced so a drag costs one write; a change made right before the
+ * app quits is saved on the quit.
  *
  * <p>Keys under a prefix (default {@code "dock"}): {@code dock.layout} holds the workspace in {@link DockLayout} text
  * form, {@code dock.hidden.<id>} where each hidden panel goes back to. Panels are matched by their JavaFX id, so every
@@ -64,8 +65,8 @@ public final class DockLayoutPersistence {
             }
         }
         restore(pane, prefs, prefix, panels);
-        final Debounce pendingSave = new Debounce(SAVE_DELAY, () -> save(pane, prefs, prefix, panels));
-        pane.layoutRevisionProperty().addListener(observable -> pendingSave.trigger());
+        final DelayedSave save = new DelayedSave(SAVE_DELAY, () -> save(pane, prefs, prefix, panels));
+        pane.layoutRevisionProperty().addListener(observable -> save.changed());
     }
 
     static void restore(DockPane pane, Prefs prefs, String prefix, List<DockNode> panels) {

@@ -4,6 +4,8 @@ import com.druvu.lib.fx.bus.Delivery;
 import com.druvu.lib.fx.bus.FxBus;
 import com.druvu.lib.fx.bus.Subscription;
 import com.druvu.lib.fx.exec.TaskEvent;
+import java.util.HashSet;
+import java.util.Set;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyDoubleProperty;
@@ -32,6 +34,13 @@ public final class StatusBarModel implements AutoCloseable {
     /** The task whose progress is shown; the bar goes once it ends. */
     private long progressingTask = -1;
 
+    /**
+     * The tasks seen starting and not yet ending. An app that builds its status bar after kicking off a startup load
+     * gets the end of a task this model never saw start: by id that end takes away nothing, where a bare count went
+     * below zero or lost a task still running.
+     */
+    private final Set<Long> running = new HashSet<>();
+
     private final Subscription subscription;
 
     /**
@@ -46,7 +55,7 @@ public final class StatusBarModel implements AutoCloseable {
     private void onEvent(TaskEvent event) {
         switch (event) {
             case TaskEvent.Started s -> {
-                runningTasks.set(runningTasks.get() + 1);
+                running.add(s.id());
                 message.set("running: " + s.title());
             }
             case TaskEvent.Progressed p -> {
@@ -55,30 +64,18 @@ public final class StatusBarModel implements AutoCloseable {
                 progressing.set(true);
             }
             case TaskEvent.Finished f -> {
-                decrement();
+                running.remove(f.id());
                 endProgress(f.id());
                 message.set("done: " + f.title());
             }
             case TaskEvent.Failed x -> {
-                decrement();
+                running.remove(x.id());
                 endProgress(x.id());
                 message.set("failed: " + x.title());
             }
         }
-        busy.set(runningTasks.get() > 0);
-    }
-
-    /**
-     * Ends one task, floored at zero.
-     *
-     * <p>A model constructed while tasks are already in flight sees their {@code Finished} without ever having seen the
-     * matching {@code Started}, and a naive decrement drives the count negative - the status bar then reads "tasks: -1"
-     * for the rest of the session, because nothing ever brings it back up. That is not an exotic case: any app that
-     * builds its status bar after kicking off a startup load hits it. A count of running tasks has no meaningful
-     * negative value, so the floor is the invariant, not a patch over one.
-     */
-    private void decrement() {
-        runningTasks.set(Math.max(0, runningTasks.get() - 1));
+        runningTasks.set(running.size());
+        busy.set(!running.isEmpty());
     }
 
     /** @return number of tasks currently running; never negative, even if the model was built mid-flight. */

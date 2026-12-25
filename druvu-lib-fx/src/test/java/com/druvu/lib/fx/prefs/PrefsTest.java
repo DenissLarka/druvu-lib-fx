@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 public class PrefsTest {
@@ -102,5 +103,23 @@ public class PrefsTest {
         } finally {
             Files.deleteIfExists(file);
         }
+    }
+
+    /** Preferences kept elsewhere (a synced folder) and linked here: a save goes to that file, not over the link. */
+    @Test
+    public void aLinkedFileStaysALink() throws IOException {
+        final Path folder = Files.createTempDirectory("druvu-prefs");
+        final Path real = Files.writeString(folder.resolve("real.properties"), "theme=NORD_DARK\n");
+        final Path link = folder.resolve("preferences.properties");
+        try {
+            Files.createSymbolicLink(link, real);
+        } catch (IOException | UnsupportedOperationException notHere) {
+            throw new SkipException("no symbolic links here: " + notHere);
+        }
+
+        new Prefs(link).put("theme", "DRACULA");
+
+        assertThat(link).isSymbolicLink();
+        assertThat(new Prefs(real).get("theme", "")).isEqualTo("DRACULA");
     }
 }

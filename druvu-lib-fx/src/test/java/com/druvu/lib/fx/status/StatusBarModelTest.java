@@ -130,4 +130,20 @@ public class StatusBarModelTest {
 
         assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
     }
+
+    /** The end of a task the model never saw start took one off the count, and with it a task still running. */
+    @Test
+    public void aTaskFromBeforeTheModelEndsWithoutHidingARunningOne() throws InterruptedException {
+        final FxBus bus = new FxBus();
+        final StatusBarModel model = new StatusBarModel(bus);
+        FxTestToolkit.runOnFx(() -> {
+            bus.publish(new TaskEvent.Started(2, "sync"));
+            bus.publish(new TaskEvent.Finished(1, "startup load", Duration.ofMillis(3)));
+        });
+        FxTestToolkit.runOnFx(() -> {
+            assertThat(model.runningTasksProperty().get()).isEqualTo(1);
+            assertThat(model.busyProperty().get()).isTrue();
+            model.close();
+        });
+    }
 }

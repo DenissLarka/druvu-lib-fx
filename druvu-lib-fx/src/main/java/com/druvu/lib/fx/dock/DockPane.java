@@ -10,7 +10,7 @@
  * Adopted into druvu-lib-fx from DockFX (https://github.com/RobertBColton/DockFX), MPL-2.0.
  * Changes: repackaged org.dockfx -> com.druvu.lib.fx.dock; replaced the com.sun.* StyleManager
  * user-agent-stylesheet route with per-root getStylesheets() adds (jlink-clean on Java 25);
- * made the static dockPanes registry final. See NOTICE.md.
+ * made the static dockPanes registry final; more since, see NOTICE.md.
  **/
 
 package com.druvu.lib.fx.dock;
@@ -25,12 +25,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Stack;
+import java.util.stream.IntStream;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.ObservableMap;
@@ -41,12 +43,15 @@ import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.SplitPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Popup;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Duration;
 
 /**
@@ -58,7 +63,9 @@ import javafx.util.Duration;
  */
 public class DockPane extends StackPane implements EventHandler<DockEvent> {
   /**
-   * Package-private internal list of all DockPanes for event mouse picking.
+   * Package-private internal list of all DockPanes for event mouse picking, the one whose window
+   * was shown or focused last first. A pane is in it only while its window shows (druvu: upstream
+   * never took one out, so an old pane was kept for good and broke every later drag).
    */
   static final List<DockPane> dockPanes = new ArrayList<DockPane>();
 
@@ -105,7 +112,8 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
   /**
    * The timeline used to animate the borer of the docking area indicator shape. Because JavaFX has
    * no CSS styling for timelines/animations yet we will make this private and offer an accessor for
-   * the user to programmatically modify the animation or disable it.
+   * the user to programmatically modify the animation or disable it. It plays only while the
+   * indicator overlay shows.
    */
   private Timeline dockAreaStrokeTimeline;
   /**
@@ -204,13 +212,16 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
    */
   public DockPane() {
     super();
-    DockPane.dockPanes.add(this);
+    listOnlyWhileShowing();
 
     this.addEventHandler(DockEvent.ANY, this);
     this.addEventFilter(DockEvent.ANY, new EventHandler<DockEvent>() {
 
       @Override
       public void handle(DockEvent event) {
+        if (isForAPaneInside(event)) {
+          return;
+        }
 
         if (event.getEventType() == DockEvent.DOCK_ENTER) {
           DockPane.this.receivedEnter = true;
@@ -243,7 +254,14 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
     KeyValue kv = new KeyValue(dockAreaIndicator.strokeDashOffsetProperty(), 12);
     KeyFrame kf = new KeyFrame(Duration.millis(500), kv);
     dockAreaStrokeTimeline.getKeyFrames().add(kf);
-    dockAreaStrokeTimeline.play();
+    // druvu: upstream played it from here on for good, and the window drew every frame.
+    dockIndicatorOverlay.showingProperty().addListener((observable, was, showing) -> {
+      if (showing) {
+        dockAreaStrokeTimeline.play();
+      } else {
+        dockAreaStrokeTimeline.stop();
+      }
+    });
 
     DockPosButton dockCenter = new DockPosButton(false, DockPos.CENTER);
     dockCenter.getStyleClass().add("dock-center");
@@ -305,7 +323,8 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
 
   /**
    * The Timeline used to animate the docking area indicator in the dock indicator overlay for this
-   * dock pane.
+   * dock pane. The pane plays it while the overlay shows and stops it afterwards; to go without the
+   * animation, clear its key frames.
    * 
    * @return The Timeline used to animate the docking area indicator in the dock indicator overlay
    *         for this dock pane.
@@ -371,17 +390,22 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
    * 
    * @param node The node that is to be docked into this dock pane.
    * @param dockPos The docking position of the node relative to the sibling.
-   * @param sibling The sibling of this node in the layout.
+   * @param sibling The sibling of this node in the layout; null for the whole layout. An empty pane
+   *        has no sibling to offer and ignores it.
+   * @throws IllegalArgumentException when the sibling is not in this pane; nothing has changed then
    */
   public void dock(Node node, DockPos dockPos, Node sibling) {
-    requireDockable(dockPos);
+    requireDockable(node, dockPos, sibling);
+    if (sibling == null) {
+      sibling = root;
+    }
     track(node);
 
     SplitPane split = (SplitPane) root;
     if (split == null || split.getItems().isEmpty()) {
       // An emptied root (everything undocked) takes the first node like a fresh pane does.
       if (split == null) {
-        split = new SplitPane();
+        split = SplitShares.newSplit();
         root = split;
         this.getChildren().add(root);
       }
@@ -421,7 +445,7 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
     // if the orientation is different then reparent the split pane
     if (split.getOrientation() != requestedOrientation) {
       if (split.getItems().size() > 1) {
-        SplitPane splitPane = new SplitPane();
+        SplitPane splitPane = SplitShares.newSplit();
         if (split == root && sibling == root) {
           this.getChildren().set(this.getChildren().indexOf(root), splitPane);
           splitPane.getItems().add(split);
@@ -531,7 +555,7 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
 
       for (int i = 0; i < children.size(); i++) {
         if (children.get(i) == node) {
-          children.remove(i);
+          removeItem((SplitPane) parent, i);
 
           // start from the root again and remove any SplitPane's with no children in them
           Stack<Parent> clearStack = new Stack<Parent>();
@@ -708,10 +732,108 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
    * the node otherwise (registered, marked docked, never laid out).
    */
   void requireDockable(DockPos dockPos) {
-    if (dockPos == DockPos.CENTER && root != null && !((SplitPane) root).getItems().isEmpty()) {
+    if (dockPos == DockPos.CENTER && !isEmpty()) {
       throw new IllegalArgumentException(
           "CENTER only docks into an empty pane; use LEFT, RIGHT, TOP or BOTTOM");
     }
+  }
+
+  /**
+   * As above, and the sibling has to be another node of this pane's layout. Upstream looked for it
+   * halfway through and threw, or took the first place it had, with the node already marked docked.
+   */
+  void requireDockable(Node node, DockPos dockPos, Node sibling) {
+    requireDockable(dockPos);
+    if (sibling == node) {
+      throw new IllegalArgumentException("cannot dock beside itself: "
+          + (node instanceof DockNode dockNode ? dockNode.getTitle() : node));
+    }
+    if (sibling != null && !isEmpty() && !holds(root, sibling)) {
+      throw new IllegalArgumentException("not in this pane, so nothing can dock beside it: "
+          + (sibling instanceof DockNode dockNode ? dockNode.getTitle() : sibling));
+    }
+  }
+
+  /**
+   * Whether the node is the tree itself or one of the splits and panels in it.
+   */
+  private static boolean holds(Node tree, Node node) {
+    if (tree == node) {
+      return true;
+    }
+    return tree instanceof SplitPane split
+        && split.getItems().stream().anyMatch(item -> holds(item, node));
+  }
+
+  /**
+   * Whether docking beside this sibling means docking on a side of the whole layout.
+   */
+  boolean isWholeLayout(Node sibling) {
+    return sibling == null || sibling == root;
+  }
+
+  private void listOnlyWhileShowing() {
+    final ObservableValue<Window> window = this.sceneProperty().flatMap(Scene::windowProperty);
+    window.flatMap(Window::showingProperty).orElse(false)
+        .addListener((observable, was, showing) -> {
+          dockPanes.remove(this);
+          if (showing) {
+            dockPanes.add(0, this);
+          }
+        });
+    window.flatMap(Window::focusedProperty).orElse(false)
+        .addListener((observable, was, focused) -> {
+          if (focused && dockPanes.remove(this)) {
+            dockPanes.add(0, this);
+          }
+        });
+  }
+
+  /**
+   * The pane a drag is over: the one in front where several cover the point. JavaFX does not tell
+   * which window is in front, so the one shown or focused last counts as that - except that a
+   * window is always in front of its owner, and a pane inside a panel in front of the pane around it.
+   *
+   * @param dragged the window that is being dragged, which takes no drop itself; may be null
+   * @return the pane, or null when the point is over none
+   */
+  static DockPane frontPaneAt(Point2D screen, Stage dragged) {
+    DockPane front = null;
+    for (DockPane pane : dockPanes) {
+      if (pane.getScene().getWindow() != dragged && pane.covers(screen)
+          && (front == null || pane.isAlwaysInFrontOf(front))) {
+        front = pane;
+      }
+    }
+    return front;
+  }
+
+  private boolean covers(Point2D screen) {
+    if (!(getScene().getWindow() instanceof Stage) || !contains(screenToLocal(screen))) {
+      return false;
+    }
+    for (Node node = this; node != null; node = node.getParent()) {
+      if (!node.isVisible() || node.isMouseTransparent()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private boolean isAlwaysInFrontOf(DockPane other) {
+    for (Node around = getParent(); around != null; around = around.getParent()) {
+      if (around == other) {
+        return true;
+      }
+    }
+    Window window = getScene().getWindow();
+    while (window instanceof Stage stage) {
+      window = stage.getOwner();
+      if (window == other.getScene().getWindow()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void track(Node node) {
@@ -807,13 +929,13 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
     if (layout instanceof DockLayout.Split split) {
       return buildSplit(split, byId);
     }
-    final SplitPane single = new SplitPane();
+    final SplitPane single = SplitShares.newSplit();
     single.getItems().add(byId.get(((DockLayout.Leaf) layout).id()));
     return single;
   }
 
   private static SplitPane buildSplit(DockLayout.Split split, Map<String, DockNode> byId) {
-    final SplitPane pane = new SplitPane();
+    final SplitPane pane = SplitShares.newSplit();
     pane.setOrientation(split.orientation());
     final double[] positions = new double[split.entries().size() - 1];
     double running = 0;
@@ -860,6 +982,21 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
   }
 
   /**
+   * Takes an item out of its split. Its room goes to the item before it, or after it when it was
+   * the first, as {@link DockLayout#remove} says: left alone the split shares it out its own way,
+   * and redock() could not restore the sizes.
+   */
+  private static void removeItem(SplitPane split, int index) {
+    final double[] dividers = SplitShares.positions(split);
+    split.getItems().remove(index);
+    final int gone = Math.max(0, index - 1);
+    split.setDividerPositions(IntStream.range(0, dividers.length)
+        .filter(i -> i != gone)
+        .mapToDouble(i -> dividers[i])
+        .toArray());
+  }
+
+  /**
    * Upstream's undock left every emptied wrapper behind: each hide/show cycle added one nesting
    * level (a SplitPane with a single child) and the tree grew without bound. Fold them away,
    * keeping the divider positions of the split around each folded wrapper.
@@ -885,7 +1022,7 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
         collapseUnder(child);
         if (child.getItems().size() == 1) {
           final Node grandchild = child.getItems().get(0);
-          final double[] positions = split.getDividerPositions();
+          final double[] positions = SplitShares.positions(split);
           child.getItems().clear();
           items.set(i, grandchild);
           split.setDividerPositions(positions);
@@ -908,7 +1045,7 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
     if (!(node instanceof SplitPane split)) {
       return;
     }
-    SplitShares.attach(split, this::layoutChanged);
+    SplitShares.keep(split, this::layoutChanged);
     for (Node item : split.getItems()) {
       watchDividersUnder(item);
     }
@@ -927,8 +1064,23 @@ public class DockPane extends StackPane implements EventHandler<DockEvent> {
     return total > 0 ? preferred / total : 0.5;
   }
 
+  /**
+   * A dock pane inside one of this pane's panels takes its own drops; its events only pass by here.
+   */
+  private boolean isForAPaneInside(DockEvent event) {
+    for (Node node = (Node) event.getTarget(); node != null && node != this; node = node.getParent()) {
+      if (node instanceof DockPane) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Override
   public void handle(DockEvent event) {
+    if (isForAPaneInside(event)) {
+      return;
+    }
     if (event.getEventType() == DockEvent.DOCK_ENTER) {
       if (!dockIndicatorOverlay.isShowing()) {
         Point2D topLeft = DockPane.this.localToScreen(0, 0);

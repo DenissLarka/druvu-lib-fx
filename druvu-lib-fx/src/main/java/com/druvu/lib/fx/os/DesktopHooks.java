@@ -239,7 +239,7 @@ public final class DesktopHooks {
      * {@link DesktopHooks} means that class stays loadable where AWT is absent. Only a caller that has already passed
      * {@link #desktopReadable()} ever triggers this one.
      */
-    private static final class Hooks {
+    static final class Hooks {
 
         private Hooks() {}
 
@@ -271,16 +271,25 @@ public final class DesktopHooks {
                 return false;
             }
             java.awt.Desktop.getDesktop()
-                    .setQuitHandler((event, response) -> FxThreads.onFx(() -> {
-                        // The response must be answered on some thread or the OS waits forever; answering from the FX
-                        // thread is fine, QuitResponse is not thread-confined.
-                        if (allowQuit.getAsBoolean()) {
-                            response.performQuit();
-                        } else {
-                            response.cancelQuit();
-                        }
-                    }));
+                    .setQuitHandler((event, response) -> FxThreads.onFx(() -> answer(allowQuit, response)));
             return true;
+        }
+
+        /**
+         * The response must be answered on some thread or the OS waits forever; answering from the FX thread is fine,
+         * QuitResponse is not thread-confined. A check that throws has not allowed the quit, so that is a no.
+         */
+        static void answer(BooleanSupplier allowQuit, java.awt.desktop.QuitResponse response) {
+            boolean allowed = false;
+            try {
+                allowed = allowQuit.getAsBoolean();
+            } finally {
+                if (allowed) {
+                    response.performQuit();
+                } else {
+                    response.cancelQuit();
+                }
+            }
         }
 
         static boolean openFiles(Consumer<List<Path>> action) {
