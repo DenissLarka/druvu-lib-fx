@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.testng.annotations.Test;
 
 public class PrefsTest {
@@ -65,6 +66,39 @@ public class PrefsTest {
 
             assertThat(prefs.keys()).containsExactly("theme");
             assertThat(new Prefs(file).keys()).containsExactly("theme");
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /**
+     * A reader - the next run of the app, or the window-geometry check in CI - finds the old file or the new one, never
+     * an emptied or half-written one, however often the store saves. An in-place write empties the file first: CI read
+     * it in that gap (2026-12-25), and a crash there would lose every preference.
+     */
+    @Test
+    public void aReaderNeverSeesAHalfWrittenFile() throws Exception {
+        final Path file = Files.createTempFile("druvu-prefs", ".properties");
+        try {
+            final Prefs writer = new Prefs(file);
+            writer.put("window.x", "210");
+            final AtomicBoolean stop = new AtomicBoolean();
+            final Thread saver = Thread.ofPlatform().start(() -> {
+                int save = 0;
+                while (!stop.get()) {
+                    writer.putInt("saves", save++);
+                }
+            });
+            try {
+                for (int read = 0; read < 2000; read++) {
+                    assertThat(new Prefs(file).get("window.x", "missing"))
+                            .as("read %d", read)
+                            .isEqualTo("210");
+                }
+            } finally {
+                stop.set(true);
+                saver.join();
+            }
         } finally {
             Files.deleteIfExists(file);
         }

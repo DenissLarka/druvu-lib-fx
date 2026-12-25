@@ -2,8 +2,10 @@ package com.druvu.lib.fx.prefs;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
@@ -11,7 +13,8 @@ import java.util.Set;
 /**
  * A small, human-editable key/value preference store backed by a {@code .properties} file - the same plain-text spirit
  * as JConsole Booster's config files, no JSON or database. Values are written through to disk on every mutation, so a
- * set value is a saved value.
+ * set value is a saved value. Each save replaces the file in one step: a reader, or a crash in the middle of a save,
+ * finds the old file or the new one, never an emptied or half-written one.
  *
  * <p>Not thread-safe: use from a single thread (typically the JavaFX thread).
  */
@@ -112,15 +115,32 @@ public final class Prefs {
 
     private void save() {
         try {
-            final Path parent = file.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            try (var writer = Files.newBufferedWriter(file)) {
-                properties.store(writer, "druvu-lib-fx preferences");
+            final Path target = file.toAbsolutePath();
+            final Path folder = Objects.requireNonNull(target.getParent(), () -> "No folder for preferences: " + file);
+            final Path name =
+                    Objects.requireNonNull(target.getFileName(), () -> "No file name for preferences: " + file);
+            Files.createDirectories(folder);
+            // Written beside the file, then moved over it: writing in place would empty the file first.
+            final Path next = Files.createTempFile(folder, name.toString(), ".tmp");
+            try {
+                try (var writer = Files.newBufferedWriter(next)) {
+                    properties.store(writer, "druvu-lib-fx preferences");
+                }
+                moveOver(next, file);
+            } finally {
+                Files.deleteIfExists(next); // left only when the write or the move failed
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Could not write preferences: " + file, e);
+        }
+    }
+
+    /** Replaces the target in one step where the file system can, else with a plain replacing move. */
+    private static void moveOver(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException notOnThisFileSystem) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 }
