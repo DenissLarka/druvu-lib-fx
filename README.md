@@ -28,7 +28,7 @@ is opt-in. Nothing here requires implementing a toolkit interface to start an ap
 | `status` | Status-bar model: running tasks, the last activity, the progress of a task that reports it (`StatusBarModel`) |
 | `auth`   | Self-contained sign-in control with a pluggable backend (`LoginPane`, `Authenticator`)        |
 | `prefs`  | Per-app home directory, properties-backed preferences, window geometry that reopens where it was — or on a screen, when the display it was on is gone (`AppHome`, `Prefs`, `WindowGeometry`) |
-| `notify` | Toast notifications — info/success/warning/error, auto-dismiss                                |
+| `notify` | Toast notifications — info/success/warning/error, auto-dismiss; a toast raised before its window shows waits for it (`Notifications`) |
 | `theme`  | Theme menu over [AtlantaFX](https://github.com/mkpaz/atlantafx) (MIT) — nine themes, AtlantaFX's seven plus druvu light and dark, persisted; kit widgets follow the current one (`FxTheme`, `ThemeManager`, `KitStyles`) |
 | `os`     | macOS application menu (About / Settings / Quit) and Finder open-file events, on plain `java.awt.Desktop` — declines quietly elsewhere (`DesktopHooks`); logging set up in one call, the output in the app's log folder when installed (`AppLogs`) |
 | `update` | Self-update in one call — the offer with the release notes, the download in the status bar, the SHA-256 check, the install, the restart; the user's choices in the preferences (`Updates`) |
@@ -318,7 +318,7 @@ they need it to — a major version marks every break. Issues are welcome; suppo
 
 ## Installation (GitHub Packages)
 
-The toolkit is published to **GitHub Packages** as `com.druvu:druvu-lib-fx`; it brings `druvu-lib-fx-updater` with it. Use **2.1.0 or newer**.
+The toolkit is published to **GitHub Packages** as `com.druvu:druvu-lib-fx`; it brings `druvu-lib-fx-updater` with it. Use **2.2.0 or newer**.
 GitHub Packages needs authentication even for public packages, so Maven needs a token.
 
 **1. Generate a GitHub Personal Access Token:**
@@ -361,7 +361,7 @@ opens the form with the right type and scope pre-selected.
 <dependency>
     <groupId>com.druvu</groupId>
     <artifactId>druvu-lib-fx</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
 </dependency>
 ```
 
