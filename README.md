@@ -23,7 +23,7 @@ is opt-in. Nothing here requires implementing a toolkit interface to start an ap
 | Package  | Capability                                                                                    |
 |----------|-----------------------------------------------------------------------------------------------|
 | `bus`    | In-app event bus with selectable delivery — caller, FX thread, async (`FxBus`)                |
-| `exec`   | Background task execution with lifecycle and progress events (`FxExec`, `TaskEvent`, `TaskProgress`) |
+| `exec`   | Background tasks on virtual threads, with lifecycle and progress events (`FxExec`, `TaskEvent`, `TaskProgress`) |
 | `dock`   | Docking layout, vendored from [DockFX](https://github.com/RobertBColton/DockFX) (MPL-2.0) and made jlink-clean — see [NOTICE.md](NOTICE.md); `DockLayout` + `DockLayoutPersistence` keep the workspace across runs and put a hidden panel back where it was |
 | `status` | Status-bar model: running tasks, the last activity, the progress of a task that reports it (`StatusBarModel`) |
 | `auth`   | Self-contained sign-in control with a pluggable backend (`LoginPane`, `Authenticator`)        |
@@ -90,6 +90,10 @@ public class HelloApp extends Application {
 }
 ```
 
+`AppHome home = AppHome.of("hello")` is the app's own folder, `~/.druvu.com/hello`; `of` creates it.
+It is not a `Path` itself; these three return one: `home.root()` the folder, `home.file("notes.txt")` a
+file inside it (not created), `home.dir("cache")` a folder inside it (created).
+
 It needs **JDK 27 with JavaFX bundled** (e.g. Azul Zulu FX 27) and compiles at release 27
 (`<maven.compiler.release>27</maven.compiler.release>`). JavaFX comes from the JDK, so there is no
 JavaFX dependency to add — only the launcher plugin; run it with `mvn compile javafx:run`:
@@ -107,6 +111,87 @@ JavaFX dependency to add — only the launcher plugin; run it with `mvn compile 
 
 JavaFX comes from the JDK Maven runs on, a JavaFX-bundled build such as Azul Zulu FX (see Build): the
 plugin and the dependency add no `org.openjfx` artifacts.
+
+## Themes
+
+`ThemeManager` applies a theme to every window of the app at once, and stores the choice in the app's
+preferences under `ui.theme`. Call `applyStored()` once at start, on the FX thread, before any toolkit
+widget exists. It applies the stored theme, or `FxTheme.DEFAULT` (Primer Light) when nothing is stored
+yet; `applyStored(FxTheme.DRUVU_DARK)` starts on another one.
+
+To let the user choose, call `apply(theme)`. The change shows at once, and it is stored, so the next
+start's `applyStored()` brings it back. A picker over the nine themes (an `FxTheme` prints its display
+name):
+
+```java
+import com.druvu.lib.fx.theme.FxTheme;
+import com.druvu.lib.fx.theme.ThemeManager;
+import javafx.scene.control.ComboBox;
+
+ThemeManager themes = new ThemeManager(prefs);
+themes.applyStored();
+
+ComboBox<FxTheme> picker = new ComboBox<>();
+picker.getItems().setAll(FxTheme.values());
+picker.setValue(themes.current());
+picker.valueProperty().addListener((property, previous, theme) -> {
+    if (theme != null) {
+        themes.apply(theme);
+    }
+});
+```
+
+Code that paints its own colours follows `themes.currentProperty()`, or asks `themes.isDark()`.
+`new ThemeManager()` applies themes and stores nothing, for tests. AtlantaFX 3 has a class with the
+same simple name, `atlantafx.base.theme.ThemeManager`; the one to import is
+`com.druvu.lib.fx.theme.ThemeManager`.
+
+## Background work
+
+`FxExec` runs work off the FX thread, each task on a new virtual thread. `run` (work without a result)
+and `supply` (work that returns one) return at once, with a `CompletableFuture`. The work may throw
+checked exceptions: `supply` takes a `Callable`, `run` a runnable whose `run()` throws `Exception`. The
+title names the task in the status bar. The future completes on the worker thread, so the step that
+touches the UI goes through `FxThreads.fxExecutor()`:
+
+```java
+exec.supply("Loading prices", () -> prices.load())       // runs on a virtual thread
+        .whenCompleteAsync((loaded, failure) -> {          // runs on the FX thread
+            if (failure == null) {
+                table.getItems().setAll(loaded);
+            } else {
+                toasts.error("Loading prices failed: " + failure.getMessage());
+            }
+        }, FxThreads.fxExecutor());
+```
+
+A failure is whatever the work threw, an `Error` included. The future completes with it, the kit logs
+it at `ERROR`, and an `FxExec` built with a bus publishes `TaskEvent.Failed`. A step attached to the
+returned future gets that exception itself; a step further down a chain gets it wrapped in a
+`CompletionException`. A `thenRunAsync` or `thenAcceptAsync` step does not run after a failure, so the
+Quick start's toast stays silent then; a step that must report the failure uses `whenCompleteAsync` or
+`exceptionally`.
+
+Virtual threads never keep the JVM alive. When the last window closes, the app exits, and a task still
+running stops half-way. Work that must finish, such as a save, is waited for in `stop()`.
+`exec.close()` then interrupts what is still running and refuses new tasks:
+
+```java
+private CompletableFuture<Void> saving = CompletableFuture.completedFuture(null);
+
+void save() {
+    saving = exec.run("Saving", () -> document.save());
+}
+
+@Override
+public void stop() {
+    saving.exceptionally(failure -> null).join(); // let the save finish; a failure is in the log already
+    exec.close();
+}
+```
+
+Each save replaces `saving`. When saves can overlap, keep every future that must finish and wait for
+all of them (`CompletableFuture.allOf`).
 
 ## Self-update
 

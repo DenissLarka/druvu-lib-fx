@@ -2,6 +2,8 @@ package com.druvu.lib.fx.notify;
 
 import com.druvu.lib.fx.theme.KitStyles;
 import com.druvu.lib.fx.util.FxThreads;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
@@ -24,6 +26,9 @@ import javafx.util.Duration;
  * Transient "toast" notifications stacked at the bottom-right of a window. Each toast fades out after a few seconds;
  * several stack upward. Backed by a single {@link Popup} anchored to the owner window, so the app does not have to
  * reserve any layout space or restructure its scene.
+ *
+ * <p>A toast raised while the owner window is not showing (during start-up, say) waits for it, and its time starts when
+ * it appears.
  *
  * <p>All methods must be called on the JavaFX thread.
  */
@@ -51,6 +56,10 @@ public final class Notifications {
     private final Window owner;
     private final VBox stack = new VBox(8);
     private final Popup popup = new Popup();
+    private final List<Waiting> waiting = new ArrayList<>();
+
+    /** A toast raised before the owner window showed, with the lifetime it gets once it appears. */
+    private record Waiting(Node toast, Duration duration) {}
 
     /** @param owner the window toasts appear over (typically the primary {@code Stage}) */
     public Notifications(Window owner) {
@@ -70,6 +79,13 @@ public final class Notifications {
         owner.yProperty().addListener(reposition);
         owner.widthProperty().addListener(reposition);
         owner.heightProperty().addListener(reposition);
+        // The size and place listeners above do not fire when a window shows with the geometry it was given before
+        // (a restored one), so the waiting toasts are brought up from here.
+        owner.showingProperty().addListener((observable, wasShowing, isShowing) -> {
+            if (isShowing) {
+                presentWaiting();
+            }
+        });
     }
 
     public void info(String message) {
@@ -104,6 +120,30 @@ public final class Notifications {
         final Node toast = buildToast(message, level);
         toast.setOpacity(0);
         stack.getChildren().add(toast);
+        if (owner.isShowing()) {
+            present(toast, duration);
+        } else {
+            waiting.add(new Waiting(toast, duration));
+        }
+    }
+
+    /** Hides any visible toasts and detaches the popup. */
+    public void close() {
+        waiting.clear();
+        stack.getChildren().clear();
+        popup.hide();
+    }
+
+    private void presentWaiting() {
+        final List<Waiting> ready = List.copyOf(waiting);
+        waiting.clear();
+        for (Waiting each : ready) {
+            present(each.toast(), each.duration());
+        }
+    }
+
+    /** Brings a toast that is already in the stack, at opacity 0, onto the screen and starts its lifetime. */
+    private void present(Node toast, Duration duration) {
         // Show first, size second. A CSS pass on the popup while it is hidden resolves without the theme once the
         // popup has been hidden before (the style manager forgets a hidden window's scene), and the failed lookups
         // stick: the toast then paints with no background and invisible text - measured on JavaFX 27 as "every
@@ -127,12 +167,6 @@ public final class Notifications {
         final PauseTransition life = new PauseTransition(duration);
         life.setOnFinished(e -> fadeOut(toast));
         life.play();
-    }
-
-    /** Hides any visible toasts and detaches the popup. */
-    public void close() {
-        stack.getChildren().clear();
-        popup.hide();
     }
 
     private void fadeOut(Node toast) {

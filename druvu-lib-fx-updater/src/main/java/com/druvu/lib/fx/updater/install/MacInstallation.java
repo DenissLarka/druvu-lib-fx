@@ -40,10 +40,16 @@ final class MacInstallation implements Installation {
 
     @Override
     public Installed apply(Path download, Version version) throws IOException {
-        Shell.run(List.of("hdiutil", "attach", "-nobrowse", download.toString()));
-        // Opening the image file once it is attached brings its volume up in Finder.
-        Shell.run(List.of("open", download.toString()));
+        Shell.run(attachCommand(download));
         return new Installed.ManualSteps(version, instructions(version, bundle));
+    }
+
+    /**
+     * Mounts the image and opens its volume in Finder in one step, as a double-click does. Opening the image file with
+     * {@code open} as well would mount it a second time, and that second mount happens after the command returns.
+     */
+    static List<String> attachCommand(Path image) {
+        return List.of("hdiutil", "attach", "-autoopen", image.toString());
     }
 
     @Override

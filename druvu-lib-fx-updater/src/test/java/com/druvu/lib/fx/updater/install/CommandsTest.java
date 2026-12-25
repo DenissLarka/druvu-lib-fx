@@ -55,6 +55,14 @@ public class CommandsTest {
     }
 
     @Test
+    public void theMacImageIsMountedAndShownInFinderByOneCommand() {
+        Path image = Path.of("/Users/me/druvu-update-Letterblade.dmg");
+
+        assertThat(MacInstallation.attachCommand(image))
+                .containsExactly("hdiutil", "attach", "-autoopen", image.toString());
+    }
+
+    @Test
     public void theMacInstructionsNameTheBundleAndTheVersion() {
         assertThat(MacInstallation.instructions(Version.parse("1.2.0"), Path.of("/Applications/Letterblade.app")))
                 .contains("Version 1.2.0")
