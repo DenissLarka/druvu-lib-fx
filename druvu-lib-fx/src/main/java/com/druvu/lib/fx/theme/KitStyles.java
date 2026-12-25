@@ -26,6 +26,12 @@ public final class KitStyles {
     /** Style class for text that reports a failure, e.g. the login pane's message. */
     public static final String ERROR_LABEL = "druvu-error-label";
 
+    /** Style class of a {@code TitleBar}'s bar: the theme's subtle background and a line under it. */
+    public static final String TITLE_BAR = "druvu-title-bar";
+
+    /** Style class of the app name a {@code TitleBar} shows first. */
+    public static final String TITLE_BAR_TITLE = "druvu-title-bar-title";
+
     private static final String STYLESHEET = Objects.requireNonNull(
                     KitStyles.class.getResource("druvu-kit.css"), "druvu-kit.css is missing from the jar")
             .toExternalForm();

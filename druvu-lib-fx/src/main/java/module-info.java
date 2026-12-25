@@ -32,6 +32,7 @@ module com.druvu.lib.fx {
     exports com.druvu.lib.fx.prefs;
     exports com.druvu.lib.fx.status;
     exports com.druvu.lib.fx.theme;
+    exports com.druvu.lib.fx.titlebar;
     exports com.druvu.lib.fx.update;
     exports com.druvu.lib.fx.util;
 }

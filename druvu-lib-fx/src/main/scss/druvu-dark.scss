@@ -121,7 +121,8 @@
 );
 
 @forward "settings/config" with (
-  $darkMode: true
+  $darkMode: true,
+  $padding-y: druvu.$padding-y
 );
 
 @use "general";

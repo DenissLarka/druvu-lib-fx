@@ -1,5 +1,6 @@
 package com.druvu.lib.fx.example;
 
+import atlantafx.base.theme.Styles;
 import com.druvu.lib.fx.auth.Authenticator;
 import com.druvu.lib.fx.auth.LoginPane;
 import com.druvu.lib.fx.bus.Delivery;
@@ -25,6 +26,7 @@ import com.druvu.lib.fx.prefs.WindowGeometry;
 import com.druvu.lib.fx.status.StatusBarModel;
 import com.druvu.lib.fx.theme.FxTheme;
 import com.druvu.lib.fx.theme.ThemeManager;
+import com.druvu.lib.fx.titlebar.TitleBar;
 import com.druvu.lib.fx.update.Updates;
 import com.druvu.lib.fx.updater.github.GitHubReleases;
 import com.druvu.lib.fx.util.FxThreads;
@@ -52,11 +54,12 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Separator;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.HeaderBar;
+import javafx.scene.layout.HeaderDragType;
+import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.shape.StrokeLineCap;
@@ -70,8 +73,9 @@ import javafx.stage.Window;
  * <p>The app OWNS Application, Stage, Scene and layout - the toolkit only supplies bus, exec, thread primitives, the
  * vendored dock, the {@link LoginPane} and the {@link StatusBarModel}. It opens on a login screen (demo / demo); a
  * successful sign-in swaps the scene root to the docking workspace. Pages demonstrate both styles: code-first
- * (Dashboard, Tasks) and FXML (Instruments). The top toolbar carries one icon toggle per dock panel: pressing it shows
- * the panel again where it was, releasing it hides the panel; the toggle also follows the panel's own close button.
+ * (Dashboard, Tasks) and FXML (Instruments). The window's own title bar ({@link TitleBar}: the app's controls in the
+ * title area, beside the system buttons) carries one icon toggle per dock panel: pressing it shows the panel again
+ * where it was, releasing it hides the panel; the toggle also follows the panel's own close button.
  *
  * <p>The app remembers itself between launches, all in {@code ~/.druvu.com/market-watch/preferences.properties}: the
  * window's position and size ({@link WindowGeometry}), the dock workspace - splits, divider positions, hidden panels
@@ -81,8 +85,11 @@ public final class MarketWatchApp extends Application {
 
     private static final Color ICON_FILL = Color.web("#d7e0ff"); // two-tone glyph fill
     private static final Color ICON_STROKE = Color.web("#4147d5"); // two-tone glyph outline
-    private static final double ICON_SCALE = 1.83; // glyphs use a 14px viewBox
-    private static final double TOGGLE_SIZE = 48;
+    private static final String APP_NAME = "Market Watch";
+    /** The themes' icon size: an icon-only button around it is as tall as a text button. */
+    private static final double ICON_SIZE = 18;
+    /** The glyphs' 14px artwork scaled to the icon size. */
+    private static final double ICON_SCALE = ICON_SIZE / 14;
 
     /**
      * The fresh-install workspace as a value: Dashboard beside Instruments, Tasks below. A layout saved by an earlier
@@ -116,8 +123,8 @@ public final class MarketWatchApp extends Application {
         // AWT installs About/Settings into it; register in start() and Glass has already built a bare Hide/Quit menu,
         // after which the entries never appear even though registration "succeeded". See DesktopHooks.
         DesktopHooks.onAbout(() -> onRunningApp(MarketWatchApp::showAbout));
-        DesktopHooks.onPreferences(
-                () -> onRunningApp(app -> app.notifications.info("Preferences: the theme picker is in the toolbar.")));
+        DesktopHooks.onPreferences(() ->
+                onRunningApp(app -> app.notifications.info("Preferences: the theme picker is in the title bar.")));
         DesktopHooks.onOpenFiles(paths -> onRunningApp(app ->
                 app.notifications.info("Asked to open " + paths.getFirst().getFileName())));
         // Returning false here would cancel the quit - where an app with unsaved work puts its prompt.
@@ -148,7 +155,13 @@ public final class MarketWatchApp extends Application {
         notifications = new Notifications(stage);
 
         final Scene scene = new Scene(new BorderPane(), 1280, 800);
-        scene.setRoot(buildLoginPane(scene));
+        // The first title bar is built before the window shows: it turns the window into one with its own title area.
+        final BorderPane loginScreen = new BorderPane(buildLoginPane(stage, scene));
+        loginScreen.setTop(TitleBar.builder(stage)
+                .title(APP_NAME)
+                .followTheme(themeManager)
+                .build());
+        scene.setRoot(loginScreen);
         stage.setTitle("Market Watch - druvu-lib-fx showcase");
         stage.setScene(scene);
         // The desktop hooks were registered in main(); hand them a live app to talk to.
@@ -198,7 +211,7 @@ public final class MarketWatchApp extends Application {
      * (it runs off the FX thread, so blocking here is fine); anything else is rejected with a message the pane shows.
      * On success the toolkit calls {@link #showWorkspace}.
      */
-    private Parent buildLoginPane(Scene scene) {
+    private Parent buildLoginPane(Stage stage, Scene scene) {
         final Authenticator<String> authenticator = (username, password) -> {
             Thread.sleep(400);
             if ("demo".equals(username) && "demo".equals(new String(password))) {
@@ -206,24 +219,23 @@ public final class MarketWatchApp extends Application {
             }
             throw new IllegalArgumentException("Invalid credentials - try demo / demo");
         };
-        return new LoginPane<>(exec, authenticator, user -> showWorkspace(scene, user));
+        return new LoginPane<>(exec, authenticator, user -> showWorkspace(stage, scene, user));
     }
 
     /** Builds the docking workspace and swaps it in as the scene root once the user has signed in. */
-    private void showWorkspace(Scene scene, String user) {
+    private void showWorkspace(Stage stage, Scene scene, String user) {
         // Before buildDockLayout(), which starts the instruments load: a model built afterwards would miss that
         // task's Started and still see its Finished. The kit floors the count at zero either way, but the honest
         // fix is to be listening before anything can fire - otherwise the strip just under-reports.
         statusBarModel = new StatusBarModel(bus);
-        updates = buildUpdates(scene.getWindow());
+        updates = buildUpdates(stage);
 
         dockPane = new DockPane();
         buildDockLayout();
 
         final BorderPane shell = new BorderPane(dockPane);
-        // The menu bar must be in the scene graph for macOS to adopt it into the screen menu bar; on other platforms
-        // this VBox is what shows it above the toolbar.
-        shell.setTop(new VBox(buildMenuBar(), buildToolbar()));
+        // The workspace gets its own title bar in place of the sign-in screen's (the window is already extended).
+        shell.setTop(buildTitleBar(stage));
         shell.setBottom(buildStatusStrip(user));
         scene.setRoot(shell);
         // The automatic check: quiet unless an update is there to offer. A development run is not an installed copy,
@@ -247,7 +259,7 @@ public final class MarketWatchApp extends Application {
      * {@link Panel}.
      */
     private void buildDockLayout() {
-        // Each panel gets a two-tone SVG glyph (14px viewBox) in the toolbar.
+        // Each panel gets a two-tone SVG glyph (14px viewBox) in the title bar.
         panels.add(new Panel(
                 "dashboard", "Dashboard", new DashboardPage(bus).node(), DockPos.LEFT, MarketWatchApp::dashboardIcon));
         panels.add(new Panel(
@@ -265,12 +277,13 @@ public final class MarketWatchApp extends Application {
         DockLayoutPersistence.install(dockPane, prefs, nodes);
     }
 
-    private ToolBar buildToolbar() {
-        final ToolBar toolBar = new ToolBar();
-        for (Panel panel : panels) {
-            toolBar.getItems().add(buildPanelToggle(panel));
-        }
-        toolBar.getItems().add(new Separator());
+    /**
+     * The workspace's title bar: the menus on the left, a toggle per dock panel in the middle, the feed and the theme
+     * on the right. The menu bar must be in the scene graph for macOS to adopt it into the screen menu bar; on the
+     * other systems it shows here, in the title bar.
+     */
+    private HeaderBar buildTitleBar(Stage stage) {
+        final Node[] panelToggles = panels.stream().map(this::buildPanelToggle).toArray(Node[]::new);
 
         final ToggleButton feedToggle = new ToggleButton("Market feed");
         feedToggle.setOnAction(e -> {
@@ -292,8 +305,16 @@ public final class MarketWatchApp extends Application {
             liveLabel.setStyle(live ? "-fx-text-fill: -color-success-fg; -fx-font-weight: bold;" : "");
         }));
 
-        toolBar.getItems().addAll(feedToggle, new Separator(), liveLabel, new Separator(), buildThemePicker());
-        return toolBar;
+        // A label of the app's own drags the window once marked; the subtree type covers its text node too.
+        HeaderBar.setDragType(liveLabel, HeaderDragType.DRAGGABLE_SUBTREE);
+
+        return TitleBar.builder(stage)
+                .title(APP_NAME)
+                .left(buildMenuBar())
+                .center(panelToggles)
+                .right(feedToggle, liveLabel, buildThemePicker())
+                .followTheme(themeManager)
+                .build();
     }
 
     /**
@@ -314,15 +335,15 @@ public final class MarketWatchApp extends Application {
     }
 
     /**
-     * A toolbar toggle that shows/hides one dock panel. Selected == panel visible. The listener on the panel's
+     * A title-bar toggle that shows/hides one dock panel. Selected == panel visible. The listener on the panel's
      * {@code dockedProperty} keeps the toggle honest when the panel is closed by its own title-bar button or dragged
      * out to float (both undock it).
      */
     private ToggleButton buildPanelToggle(Panel panel) {
         final ToggleButton toggle = new ToggleButton();
         toggle.setGraphic(panel.icon());
-        toggle.setPrefSize(TOGGLE_SIZE, TOGGLE_SIZE);
-        toggle.setMinSize(TOGGLE_SIZE, TOGGLE_SIZE);
+        // Icon-only: the kit's title bar makes it a square as tall as the bar's other controls.
+        toggle.getStyleClass().add(Styles.BUTTON_ICON);
         toggle.setSelected(panel.node.isDocked());
         // The button is icon-only now, so the tooltip carries the panel name.
         toggle.setTooltip(new Tooltip("Show/hide " + panel.title));
@@ -348,7 +369,7 @@ public final class MarketWatchApp extends Application {
         return toggle;
     }
 
-    // Toolbar glyphs. Each is a two-tone icon (14px viewBox) assembled from SVG <path> data: filled
+    // Title-bar glyphs. Each is a two-tone icon (14px viewBox) assembled from SVG <path> data: filled
     // shapes in ICON_FILL, outlines/lines in ICON_STROKE. Icon provenance is tracked for open-sourcing.
 
     private static Node dashboardIcon() {
@@ -371,13 +392,18 @@ public final class MarketWatchApp extends Application {
                 stroke("m2.91 9.787l.838.838L5.145 8.67M2.91 6.256l.838.838l1.397-1.955"));
     }
 
-    /** Groups a glyph's paths and scales the 14px artwork up to toolbar size. */
+    /** Groups a glyph's paths, scales the 14px artwork up to the icon size and gives it exactly that size. */
     private static Node icon(SVGPath... parts) {
         // A Group so the scaled size shows in layout bounds (setScale alone leaves them unscaled).
         final Group group = new Group(parts);
         group.setScaleX(ICON_SCALE);
         group.setScaleY(ICON_SCALE);
-        return group;
+        // The strokes reach a fraction past the artwork's 14px; a fixed box keeps the button's size exact.
+        final StackPane box = new StackPane(group);
+        box.setMinSize(ICON_SIZE, ICON_SIZE);
+        box.setPrefSize(ICON_SIZE, ICON_SIZE);
+        box.setMaxSize(ICON_SIZE, ICON_SIZE);
+        return box;
     }
 
     private static SVGPath path(String content) {
@@ -466,7 +492,7 @@ public final class MarketWatchApp extends Application {
 
     /**
      * A dock panel: the id its place is saved under, its title, the side it goes back to when none of its old
-     * neighbours is docked any more, and its toolbar glyph.
+     * neighbours is docked any more, and its title-bar glyph.
      */
     private static final class Panel {
         private final String title;

@@ -4,3 +4,10 @@
 // druvu themes is derived around these two anchors - see the ramps spec in the druvu records.
 $indigo: #4147d5 !default;
 $lavender: #d7e0ff !default;
+
+// Control size (his call, 2026-12-25: "all controls 32 px in the kit themes"). AtlantaFX sizes every input control -
+// buttons, toggles, combo and choice boxes, text fields, date pickers, spinners - from one vertical padding around the
+// text: 8px gives 34 px controls, 7px gives 32 (14 px text, 18 px line). One value for every kit theme, so switching
+// themes changes colours, never sizes. It also tightens what AtlantaFX pads the same way: tab headers, toolbars, table
+// cells, tooltips.
+$padding-y: 7px !default;

@@ -6,7 +6,7 @@
 	<parent>
 		<groupId>com.druvu</groupId>
 		<artifactId>druvu-lib-fx-parent</artifactId>
-		<version>2.2.1-SNAPSHOT</version>
+		<version>2.3.0-SNAPSHOT</version>
 	</parent>
 
 	<artifactId>druvu-lib-fx</artifactId>
@@ -108,6 +108,33 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- DRUVU THEMES step 1b: the kit compiles AtlantaFX's own themes too, with the kit's control
+			     size (src/main/scss/_druvu.scss). Its stock-*.scss wrappers set $padding-y through the theme;
+			     Sass allows that only for a value the theme does not set itself or marks !default, and the
+			     two Cupertino themes set 6px without it. So mark it !default in the unpacked copy (never in
+			     the jar): the theme keeps its value unless the kit's wrapper gives another. ThemeMetricsTest
+			     fails if this ever stops matching (Cupertino's controls would differ from the others). -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-antrun-plugin</artifactId>
+				<version>${maven-antrun-plugin.version}</version>
+				<executions>
+					<execution>
+						<id>let-the-kit-size-cupertino</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>run</goal>
+						</goals>
+						<configuration>
+							<target>
+								<replaceregexp match="(\$padding-y:\s*[0-9.]+px)," replace="\1 !default," byline="true">
+									<fileset dir="${project.build.directory}/atlantafx-styles/atlantafx/styles" includes="cupertino-*.scss"/>
+								</replaceregexp>
+							</target>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
 			<!-- DRUVU THEMES step 2: compile the theme SCSS to user-agent CSS, straight into
 			     target/classes so it ships in the jar next to FxTheme - which fails loudly at
 			     class-load if these files are missing. The plugin fetches dart-sass per platform. -->
@@ -121,6 +148,13 @@
 						<arg>--no-source-map</arg>
 						<arg>${project.basedir}/src/main/scss/druvu-dark.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/druvu-dark.css</arg>
 						<arg>${project.basedir}/src/main/scss/druvu-light.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/druvu-light.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-primer-light.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/primer-light.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-primer-dark.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/primer-dark.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-nord-light.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/nord-light.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-nord-dark.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/nord-dark.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-cupertino-light.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/cupertino-light.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-cupertino-dark.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/cupertino-dark.css</arg>
+						<arg>${project.basedir}/src/main/scss/stock-dracula.scss:${project.build.outputDirectory}/com/druvu/lib/fx/theme/dracula.css</arg>
 					</args>
 				</configuration>
 				<executions>

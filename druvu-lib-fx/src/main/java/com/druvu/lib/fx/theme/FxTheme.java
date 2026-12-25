@@ -14,7 +14,8 @@ import java.util.Optional;
 /**
  * The themes the toolkit offers: the druvu brand themes (compiled at build time from <a
  * href="https://github.com/mkpaz/atlantafx">AtlantaFX</a>'s SCSS sources with the druvu palette) plus the stock
- * AtlantaFX collection.
+ * AtlantaFX collection, which the kit compiles from AtlantaFX's own sources too: the colours are AtlantaFX's, the
+ * control size is the kit's, one size in every theme (32 px controls), so switching themes never changes a layout.
  *
  * <p>This enum is a menu, not an abstraction: it exists so an app can list, persist and restore a theme by a stable
  * name without inventing its own mapping. Anything richer - style classes, control tweaks - comes straight from
@@ -30,13 +31,13 @@ public enum FxTheme {
     // and ship inside this jar, so they follow the exact same variable system as the stock themes.
     DRUVU_LIGHT("Druvu Light", "druvu-light.css", false),
     DRUVU_DARK("Druvu Dark", "druvu-dark.css", true),
-    PRIMER_LIGHT(new PrimerLight()),
-    PRIMER_DARK(new PrimerDark()),
-    NORD_LIGHT(new NordLight()),
-    NORD_DARK(new NordDark()),
-    CUPERTINO_LIGHT(new CupertinoLight()),
-    CUPERTINO_DARK(new CupertinoDark()),
-    DRACULA(new Dracula());
+    PRIMER_LIGHT(new PrimerLight(), "primer-light.css"),
+    PRIMER_DARK(new PrimerDark(), "primer-dark.css"),
+    NORD_LIGHT(new NordLight(), "nord-light.css"),
+    NORD_DARK(new NordDark(), "nord-dark.css"),
+    CUPERTINO_LIGHT(new CupertinoLight(), "cupertino-light.css"),
+    CUPERTINO_DARK(new CupertinoDark(), "cupertino-dark.css"),
+    DRACULA(new Dracula(), "dracula.css");
 
     /** The theme applied when nothing has been chosen or stored. */
     public static final FxTheme DEFAULT = PRIMER_LIGHT;
@@ -45,16 +46,15 @@ public enum FxTheme {
     private final String stylesheet;
     private final boolean dark;
 
-    FxTheme(Theme theme) {
-        // Read once, at class-load: AtlantaFX themes are immutable descriptors that only hand back
-        // these three values. Holding them instead of the Theme keeps the enum a value type and keeps
-        // an AtlantaFX type out of the toolkit's own signatures - while still taking the name and the
-        // dark flag from the source of truth rather than duplicating them here.
+    FxTheme(Theme theme, String kitResource) {
+        // Read once, at class-load: AtlantaFX themes are immutable descriptors. Holding the values instead
+        // of the Theme keeps the enum a value type and keeps an AtlantaFX type out of the toolkit's own
+        // signatures - while still taking the name and the dark flag from the source of truth rather than
+        // duplicating them here.
         this.displayName = theme.getName();
-        // The plain .css, not getUserAgentStylesheetBSS(): a binary stylesheet is compiled against a
-        // specific JavaFX version and refuses to load on a mismatch, and this toolkit's JavaFX comes
-        // from whichever JDK the app ships.
-        this.stylesheet = theme.getUserAgentStylesheet();
+        // The kit's own compile of the same theme source (src/main/scss/stock-*.scss), not the CSS in the
+        // AtlantaFX jar: identical but for the kit's control size.
+        this.stylesheet = kitStylesheet(kitResource);
         this.dark = theme.isDarkMode();
     }
 

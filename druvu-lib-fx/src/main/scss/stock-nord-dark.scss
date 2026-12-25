@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// AtlantaFX's Nord Dark, compiled by the kit from AtlantaFX's own source with the kit's control size (_druvu.scss):
+// the colours stay AtlantaFX's, the controls are the same size in every kit theme.
+@use "druvu" as druvu;
+@use "nord-dark" with ($padding-y: druvu.$padding-y);

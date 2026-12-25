@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+// AtlantaFX's Primer Light, compiled by the kit from AtlantaFX's own source with the kit's control size (_druvu.scss):
+// the colours stay AtlantaFX's, the controls are the same size in every kit theme.
+// Primer Light is AtlantaFX's plain default: it configures nothing, so it forwards no settings to configure through.
+// The kit configures the settings module first instead; the theme then loads the one already configured.
+@use "druvu" as druvu;
+@use "settings/config" with ($padding-y: druvu.$padding-y);
+@use "primer-light";

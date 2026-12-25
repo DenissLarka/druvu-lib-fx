@@ -47,3 +47,24 @@
 .druvu-error-label {
     -fx-text-fill: -color-danger-fg;
 }
+
+/* --- titlebar.TitleBar ---------------------------------------------------- */
+
+/* The bar sets itself off from the content the way a toolbar does: a subtle fill and a line under it. */
+.druvu-title-bar {
+    -fx-background-color: -color-bg-subtle;
+    /* The bottom only: a border on every side, even a transparent one, takes room at the top too and puts the controls
+       half a pixel low. */
+    -fx-border-color: -color-border-default;
+    -fx-border-width: 0 0 1px 0;
+}
+
+.druvu-title-bar-title {
+    -fx-font-weight: bold;
+}
+
+/* Menus in the bar sit on the bar's fill: the theme's menu bar would draw a box of its own (and, on macOS, where the
+   menus move to the screen's menu bar, a stray dash). */
+.druvu-title-bar .menu-bar {
+    -fx-background-color: transparent;
+}
