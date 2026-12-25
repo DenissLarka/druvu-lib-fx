@@ -66,12 +66,13 @@ MIT License.
 These dock-indicator icons are redistributed as part of the vendored MPL-2.0 DockFX sources; the demo-only
 `demo/docknode.png` is intentionally excluded.
 
-## AtlantaFX theme SCSS (druvu themes) — MIT
+## AtlantaFX theme SCSS (all nine themes) — MIT
 
-The bundled stylesheets `com/druvu/lib/fx/theme/druvu-dark.css` and `druvu-light.css` are **compiled
-at build time from AtlantaFX's SCSS sources** (`io.github.mkpaz:atlantafx-styles`, MIT,
-<https://github.com/mkpaz/atlantafx>), configured with the druvu colour ramps
-(`src/main/scss/druvu-*.scss`, Apache-2.0). The generated CSS is therefore a derivative of
+The nine theme stylesheets in `com/druvu/lib/fx/theme/` are **compiled at build time from AtlantaFX's SCSS sources**
+(`io.github.mkpaz:atlantafx-styles`, MIT, <https://github.com/mkpaz/atlantafx>): `druvu-dark.css` and `druvu-light.css`
+with the druvu colour ramps (`src/main/scss/druvu-*.scss`, Apache-2.0), AtlantaFX's own seven with their colours
+unchanged (`src/main/scss/stock-*.scss`). All nine get the kit's control height and its minimum widths for text fields
+and date pickers (`src/main/scss/_druvu.scss`). The generated CSS is therefore a derivative of
 MIT-licensed material; this notice records that provenance. The SCSS sources themselves are not
 redistributed — the build unpacks them from the published `atlantafx-styles` artifact at the same
 version as the `atlantafx-base` runtime dependency.

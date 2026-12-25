@@ -1,6 +1,5 @@
 package com.druvu.lib.fx.prefs;
 
-import com.druvu.lib.fx.internal.DelayedSave;
 import java.util.List;
 import java.util.Objects;
 import javafx.beans.InvalidationListener;
@@ -8,7 +7,6 @@ import javafx.geometry.Rectangle2D;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
-import javafx.util.Duration;
 
 /**
  * Saves and restores a {@link Stage}'s position, size and maximized state to a {@link Prefs} store, so a window reopens
@@ -36,9 +34,6 @@ public final class WindowGeometry {
 
     private static final String DEFAULT_PREFIX = "window";
 
-    /** Long enough to fold a window drag into one write. */
-    private static final Duration SAVE_DELAY = Duration.millis(300);
-
     private WindowGeometry() {}
 
     /** Restores saved geometry now and saves it again whenever it changes and when the stage is hidden. */
@@ -55,7 +50,7 @@ public final class WindowGeometry {
         // WINDOW_SHOWING fires inside show(), after a dialog's centerOnScreen and before the window appears.
         stage.addEventHandler(WindowEvent.WINDOW_SHOWING, event -> restore(stage, prefs, prefix));
 
-        final DelayedSave save = new DelayedSave(SAVE_DELAY, () -> save(stage, prefs, prefix));
+        final DelayedSave save = new DelayedSave(() -> save(stage, prefs, prefix));
         final InvalidationListener geometryChanged = observable -> {
             // Only a showing stage has geometry worth keeping; whatever JavaFX does to the
             // properties of a hidden one is not the user's window.

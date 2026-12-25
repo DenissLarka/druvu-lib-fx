@@ -1,7 +1,7 @@
 package com.druvu.lib.fx.dock;
 
 import com.druvu.lib.fx.dock.DockLayout.Placement;
-import com.druvu.lib.fx.internal.DelayedSave;
+import com.druvu.lib.fx.prefs.DelayedSave;
 import com.druvu.lib.fx.prefs.Prefs;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import javafx.util.Duration;
 
 /**
  * Keeps a {@link DockPane}'s workspace across runs in a {@link Prefs} store, the way
@@ -33,9 +32,6 @@ public final class DockLayoutPersistence {
     private static final System.Logger LOG = System.getLogger(DockLayoutPersistence.class.getName());
 
     private static final String DEFAULT_PREFIX = "dock";
-
-    /** Long enough to fold a divider drag into one write. */
-    private static final Duration SAVE_DELAY = Duration.millis(300);
 
     private DockLayoutPersistence() {}
 
@@ -65,7 +61,7 @@ public final class DockLayoutPersistence {
             }
         }
         restore(pane, prefs, prefix, panels);
-        final DelayedSave save = new DelayedSave(SAVE_DELAY, () -> save(pane, prefs, prefix, panels));
+        final DelayedSave save = new DelayedSave(() -> save(pane, prefs, prefix, panels));
         pane.layoutRevisionProperty().addListener(observable -> save.changed());
     }
 

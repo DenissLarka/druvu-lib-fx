@@ -5,9 +5,11 @@ import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 
 /**
- * Runs an action once, a short while after the last of a burst of triggers - what a save-on-change needs, so a window
- * drag or a divider drag costs one write instead of hundreds. FX thread only, like the {@link PauseTransition} under
- * it.
+ * Runs an action once, a short while after the last of a burst of triggers: a search while the user types, for example.
+ * FX thread only, like the {@link PauseTransition} under it.
+ *
+ * <p>An action still waiting when the app quits never runs. To save something, use
+ * {@link com.druvu.lib.fx.prefs.DelayedSave}, which does it on the quit.
  *
  * @author Deniss Larka <br>
  *     on 26 Sep 2026

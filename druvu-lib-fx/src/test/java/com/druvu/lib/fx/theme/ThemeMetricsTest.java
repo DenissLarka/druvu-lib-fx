@@ -14,6 +14,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Control;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.PasswordField;
@@ -21,6 +22,7 @@ import javafx.scene.control.Spinner;
 import javafx.scene.control.SplitMenuButton;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -30,12 +32,14 @@ import org.testng.annotations.Test;
 
 /**
  * The kit's control size holds in every theme it offers: switching themes changes colours, never a layout. The checks
- * compare heights with each other, not with a number, so they hold whatever font the machine renders.
+ * compare sizes with each other, not with a number, so they hold whatever font the machine renders.
  *
  * @author Deniss Larka <br>
  *     on 25 Dec 2026
  */
 public class ThemeMetricsTest {
+
+    private static final double CURSOR_WIDTH = 1;
 
     @BeforeClass
     public void startToolkit() {
@@ -84,6 +88,77 @@ public class ThemeMetricsTest {
 
             assertThat(kitButton.getHeight()).isEqualTo(atlantaFxButton.getHeight() - 2);
         });
+    }
+
+    @Test
+    public void aDatePickerInANarrowRowStillShowsItsWholeDate() throws InterruptedException {
+        runOnFx(() -> {
+            final ThemeManager themes = new ThemeManager();
+            for (FxTheme theme : FxTheme.values()) {
+                themes.apply(theme);
+                final DatePicker picker = new DatePicker(LocalDate.of(2026, 12, 25));
+                showWithCssAndLayout(List.of(narrowRow(picker)));
+
+                assertThat(picker.getWidth())
+                        .as("%s: the picker's width against its date and its button", theme)
+                        .isGreaterThanOrEqualTo(widthOfDateAndButton(picker));
+            }
+        });
+    }
+
+    private static double widthOfDateAndButton(DatePicker picker) {
+        final TextField field = picker.getEditor();
+        final double date = field.lookup(".text").getLayoutBounds().getWidth();
+        final double paddings = field.getInsets().getLeft() + field.getInsets().getRight();
+        final Region button = (Region) picker.lookup(".arrow-button");
+        return date + paddings + button.getWidth();
+    }
+
+    /**
+     * JavaFX's text field, with no room for its cursor, asks for a new layout in every layout: the window never rests.
+     */
+    @Test
+    public void everyFieldKeepsRoomForItsTextInANarrowRow() throws InterruptedException {
+        runOnFx(() -> {
+            final ThemeManager themes = new ThemeManager();
+            for (FxTheme theme : FxTheme.values()) {
+                themes.apply(theme);
+                controlsWithATextField().forEach((name, control) -> {
+                    showWithCssAndLayout(List.of(narrowRow(control)));
+
+                    final Region field = (Region) control.lookup(".text-field");
+                    final double paddings =
+                            field.getInsets().getLeft() + field.getInsets().getRight();
+                    assertThat(field.getWidth() - paddings)
+                            .as("%s: the room for the text in a %s", theme, name)
+                            .isGreaterThan(CURSOR_WIDTH);
+                });
+            }
+        });
+    }
+
+    private static Map<String, Control> controlsWithATextField() {
+        final PasswordField password = new PasswordField();
+        password.setText("secret");
+        final Spinner<Integer> spinner = new Spinner<>(0, 5000, 1250);
+        spinner.setEditable(true);
+        final ComboBox<String> comboBox = new ComboBox<>();
+        comboBox.setEditable(true);
+        comboBox.setValue("Equity");
+        final Map<String, Control> controls = new LinkedHashMap<>();
+        controls.put("TextField", new TextField("some text"));
+        controls.put("PasswordField", password);
+        controls.put("Spinner", spinner);
+        controls.put("editable ComboBox", comboBox);
+        controls.put("DatePicker", new DatePicker(LocalDate.of(2026, 12, 25)));
+        return controls;
+    }
+
+    /** A row with no room, so that the control gets its minimum width. */
+    private static HBox narrowRow(Control control) {
+        final HBox row = new HBox(control);
+        row.setMaxWidth(1);
+        return row;
     }
 
     /** One of each input control the themes size from the same padding, each with a value so its text is measured. */

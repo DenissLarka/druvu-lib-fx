@@ -11,3 +11,18 @@ $lavender: #d7e0ff !default;
 // themes changes colours, never sizes. It also tightens what AtlantaFX pads the same way: tab headers, toolbars, table
 // cells, tooltips.
 $padding-y: 7px !default;
+
+// Minimum widths, for every control with a text field inside. JavaFX's text field (27, TextFieldSkin) asks for a new
+// layout in every layout when it has no room left for its cursor, so the window redraws for good and never goes idle.
+// Under AtlantaFX's paddings a squeezed row gets there easily. In em, so they follow the text size.
+// An app that needs another width sets -fx-min-width in its own stylesheet or in the control's style: JavaFX lets these
+// rules replace a setMinWidth, or an FXML minWidth, made before the control is shown.
+.text-field {
+  -fx-min-width: 4em; // room for a few characters; a spinner takes its minimum from its field
+}
+
+// A date picker does not ask its field, so it needs its own: a full date and its button take 129 to 140 px, by the
+// country's date format (measured 2026-12-25).
+.date-picker {
+  -fx-min-width: 10em;
+}

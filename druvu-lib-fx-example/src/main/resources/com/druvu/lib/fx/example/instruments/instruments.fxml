@@ -23,7 +23,7 @@
 	<HBox spacing="8" alignment="CENTER_LEFT">
 		<TextField fx:id="searchField" promptText="Search symbol or name" prefWidth="180"/>
 		<ComboBox fx:id="classFilter" promptText="Asset class"/>
-		<DatePicker fx:id="listedAfter" promptText="Listed after" prefWidth="130" minWidth="90"/>
+		<DatePicker fx:id="listedAfter" promptText="Listed after" prefWidth="130"/>
 		<Label text="Min:"/>
 		<Spinner fx:id="minPrice" editable="true" prefWidth="90"/>
 		<Label text="Max:"/>
