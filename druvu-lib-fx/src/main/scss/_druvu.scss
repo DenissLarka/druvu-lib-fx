@@ -21,8 +21,9 @@ $padding-y: 7px !default;
   -fx-min-width: 4em; // room for a few characters; a spinner takes its minimum from its field
 }
 
-// A date picker does not ask its field, so it needs its own: a full date and its button take 129 to 140 px, by the
-// country's date format (measured 2026-12-25).
+// A date picker does not ask its field, so it needs its own: the full date and its button, in the widest date format of
+// all countries and in a wide font. Up to 10.2em in the mac's font, 11.2em in Verdana; Linux is between the two
+// (measured 2026-12-25).
 .date-picker {
-  -fx-min-width: 10em;
+  -fx-min-width: 11.5em;
 }
