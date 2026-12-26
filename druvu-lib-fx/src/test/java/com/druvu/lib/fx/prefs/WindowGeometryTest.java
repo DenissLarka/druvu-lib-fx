@@ -89,9 +89,10 @@ public class WindowGeometryTest {
         assertThat(moved.await(10, TimeUnit.SECONDS)).isTrue();
 
         try {
-            // A fresh Prefs reads the file the way the next run of the app would; poll past the debounce.
+            // A fresh Prefs reads the file the way the next run of the app would. Poll past the debounce until the
+            // height is there: each value is a write of its own, and the height is the last.
             final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (new Prefs(file).getDouble("window.x", -1) != 210 && System.nanoTime() < deadline) {
+            while (new Prefs(file).getDouble("window.height", -1) != 240 && System.nanoTime() < deadline) {
                 Thread.sleep(50);
             }
             final Prefs reread = new Prefs(file);
