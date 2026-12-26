@@ -27,12 +27,13 @@ is opt-in. Nothing here requires implementing a toolkit interface to start an ap
 | `dock`   | Docking layout, vendored from [DockFX](https://github.com/RobertBColton/DockFX) (MPL-2.0) and made jlink-clean — see [NOTICE.md](NOTICE.md); `DockLayout` + `DockLayoutPersistence` keep the workspace across runs and put a hidden panel back where it was |
 | `status` | Status-bar model: running tasks, the last activity, the progress of a task that reports it (`StatusBarModel`) |
 | `auth`   | Self-contained sign-in control with a pluggable backend (`LoginPane`, `Authenticator`)        |
-| `prefs`  | Per-app home directory, properties-backed preferences, window geometry that reopens where it was — or on a screen, when the display it was on is gone (`AppHome`, `Prefs`, `WindowGeometry`) |
+| `prefs`  | Per-app home directory, properties-backed preferences, window geometry that reopens where it was — or on a screen, when the display it was on is gone; a save-on-change that a quit does not lose (`AppHome`, `Prefs`, `WindowGeometry`, `DelayedSave`) |
 | `notify` | Toast notifications — info/success/warning/error, auto-dismiss; a toast raised before its window shows waits for it (`Notifications`) |
-| `theme`  | Theme menu over [AtlantaFX](https://github.com/mkpaz/atlantafx) (MIT) — nine themes, AtlantaFX's seven plus druvu light and dark, persisted; kit widgets follow the current one (`FxTheme`, `ThemeManager`, `KitStyles`) |
+| `theme`  | Theme menu over [AtlantaFX](https://github.com/mkpaz/atlantafx) (MIT) — nine themes, AtlantaFX's seven plus druvu light and dark, persisted; the input controls are 32 px high in every one, and kit widgets follow the current one (`FxTheme`, `ThemeManager`, `KitStyles`) |
+| `titlebar` | The app's own title bar: its name and its controls beside the system buttons, on JavaFX 27's `HeaderBar` (`TitleBar`) |
 | `os`     | macOS application menu (About / Settings / Quit) and Finder open-file events, on plain `java.awt.Desktop` — declines quietly elsewhere (`DesktopHooks`); logging set up in one call, the output in the app's log folder when installed (`AppLogs`) |
 | `update` | Self-update in one call — the offer with the release notes, the download in the status bar, the SHA-256 check, the install, the restart; the user's choices in the preferences (`Updates`) |
-| `util`   | FX threading helpers (`FxThreads`) and a debounce for save-on-change (`Debounce`) — every toolkit API states its threading contract in its terms |
+| `util`   | FX threading helpers (`FxThreads`) and a debounce, such as a search while the user types (`Debounce`) — every toolkit API states its threading contract in its terms |
 
 ## Quick start
 
@@ -146,6 +147,43 @@ Code that paints its own colours follows `themes.currentProperty()`, or asks `th
 same simple name, `atlantafx.base.theme.ThemeManager`; the one to import is
 `com.druvu.lib.fx.theme.ThemeManager`.
 
+Every theme gives buttons, text fields, combo boxes and date pickers one height, 32 px with the default 14 px
+text, so a row of them lines up. A date picker is at least 161 px wide and a text field 56. To make one narrower,
+set `-fx-min-width` in your own stylesheet: a `setMinWidth` made before the window shows is overridden.
+
+## Title bar
+
+`TitleBar` puts the app's name and its controls in the window's title area, beside the system buttons, so the
+window needs no toolbar row. `build()` returns JavaFX's own `HeaderBar`, a node for the top of the scene:
+
+```java
+import com.druvu.lib.fx.titlebar.TitleBar;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HeaderBar;
+
+// in start(), before stage.show()
+HeaderBar titleBar = TitleBar.builder(stage)
+        .title("Hello")
+        .left(menuBar)             // after the title
+        .center(tabs)              // centred on the whole window
+        .right(search, connect)    // at the right end
+        .followTheme(themes)       // the ThemeManager: the system buttons turn light or dark with the theme
+        .build();
+
+BorderPane root = new BorderPane(content);
+root.setTop(titleBar);
+```
+
+Each of these calls is optional; `left`, `center` and `right` take any number of nodes. The bar is 41 px high, which
+fits the themes' controls; `height(…)` changes it. The title and the blank parts of the bar drag the window, and the
+controls stay clickable. A label or an icon of your own drags the window only once it is marked:
+`HeaderBar.setDragType(label, HeaderDragType.DRAGGABLE_SUBTREE)` (both in `javafx.scene.layout`). Never mark a control.
+
+Build the first bar before the window shows: `build()` gives the window the style `StageStyle.EXTENDED`, and a window
+that already shows cannot change its style. From then on a new bar can replace it at any time, for example when a
+sign-in screen gives way to the main one: build another, set it as the new root's top, and swap the screens with
+`stage.getScene().setRoot(newRoot)`.
+
 ## Background work
 
 `FxExec` runs work off the FX thread, each task on a new virtual thread. `run` (work without a result)
@@ -192,6 +230,28 @@ public void stop() {
 
 Each save replaces `saving`. When saves can overlap, keep every future that must finish and wait for
 all of them (`CompletableFuture.allOf`).
+
+## Preferences
+
+`Prefs` keeps text, numbers and flags by key in the app's `preferences.properties`: `get(key, fallback)` and
+`put(key, value)` for text, and the same pair for `Int`, `Double` and `Boolean` (`getInt`, `putInt`, ...). Every `put`
+writes the file at once, so there is no separate save call.
+
+For a value that changes many times a second, such as a text being typed, `DelayedSave` waits until nothing has
+changed for 300 ms and then saves once. When the app quits first (`Platform.exit()`, Cmd+Q, the last window
+closed), it saves on the quit, so `stop()` needs no code for it:
+
+```java
+import com.druvu.lib.fx.prefs.DelayedSave;
+
+TextArea editor = new TextArea(prefs.get("notes.text", ""));
+DelayedSave save = new DelayedSave(() -> prefs.put("notes.text", editor.getText()));
+editor.textProperty().addListener(observable -> save.changed());
+```
+
+`saveNow()` saves without waiting. `new DelayedSave(Duration.millis(500), ...)` takes another delay, a
+`javafx.util.Duration`. Use both classes on the FX thread. The save runs there too, except on the quit, when the FX
+thread has ended: it may read a control's value, but it must be short and must never wait for the FX thread.
 
 ## Self-update
 
@@ -318,7 +378,7 @@ they need it to — a major version marks every break. Issues are welcome; suppo
 
 ## Installation (GitHub Packages)
 
-The toolkit is published to **GitHub Packages** as `com.druvu:druvu-lib-fx`; it brings `druvu-lib-fx-updater` with it. Use **2.2.0 or newer**.
+The toolkit is published to **GitHub Packages** as `com.druvu:druvu-lib-fx`; it brings `druvu-lib-fx-updater` with it. Use **2.3.0 or newer**.
 GitHub Packages needs authentication even for public packages, so Maven needs a token.
 
 **1. Generate a GitHub Personal Access Token:**
@@ -361,7 +421,7 @@ opens the form with the right type and scope pre-selected.
 <dependency>
     <groupId>com.druvu</groupId>
     <artifactId>druvu-lib-fx</artifactId>
-    <version>2.2.0</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
