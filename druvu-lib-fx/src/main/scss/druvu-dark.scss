@@ -127,11 +127,13 @@
 
 @use "general";
 
-// Selection wears the brand wash instead of the stock neutral grey - validated in the ramps spec
-// (fg-default 7.3:1 and P&L colours >= 4.8:1 on a selected row).
+// Selection wears a wash of the brand indigo instead of the stock neutral grey. It is stronger than accent-subtle, which
+// a striped row (canvas-subtle) all but swallowed: a selected row stood out from it by 1.06, and people lost it. Indigo
+// and not the lighter accent-muted, because it adds colour more than light: on it fg-default has 9.0:1, fg-muted 4.8:1
+// and the P&L colours >= 4.5:1.
 @forward "components/data" as data-* with (
-  $color-cell-bg-selected: -color-accent-subtle,
-  $color-cell-bg-selected-focused: -color-accent-subtle
+  $color-cell-bg-selected: color.change(druvu.$indigo, $alpha: 0.35),
+  $color-cell-bg-selected-focused: color.change(druvu.$indigo, $alpha: 0.35)
 );
 
 // Hover / selected fills, configured the way AtlantaFX's Dracula does it. The dark defaults tint with base-7 (hover) and
