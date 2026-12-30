@@ -237,6 +237,15 @@ all of them (`CompletableFuture.allOf`).
 `put(key, value)` for text, and the same pair for `Int`, `Double` and `Boolean` (`getInt`, `putInt`, ...). Every `put`
 writes the file at once, so there is no separate save call.
 
+Many values that change together are put inside `saveOnce`. Nothing is written until it ends, and then the file is
+written once, also when one of the changes throws:
+
+```java
+prefs.saveOnce(() -> {
+    names.forEach((id, name) -> prefs.put("assets." + id + ".name", name)); // one write for the whole Map
+});
+```
+
 For a value that changes many times a second, such as a text being typed, `DelayedSave` waits until nothing has
 changed for 300 ms and then saves once. When the app quits first (`Platform.exit()`, Cmd+Q, the last window
 closed), it saves on the quit, so `stop()` needs no code for it:
